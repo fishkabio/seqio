@@ -484,6 +484,30 @@ describe('formatNewick', () => {
     expect(formatNewick({ comments: ['note'], root })).toBe('[note] (A,B)R;\n');
   });
 
+  it('writes a tree that is read-only and carries fields of its own, leaving it untouched', () => {
+    // A tree as an immutable model keeps it: frozen through and through, each node with an id.
+    const frozen = Object.freeze({
+      rooted: true,
+      comments: Object.freeze(['note']),
+      root: Object.freeze({
+        id: 0,
+        comments: Object.freeze(['r']),
+        children: Object.freeze([
+          Object.freeze({
+            id: 1,
+            name: 'A',
+            length: 1,
+            branchComments: Object.freeze(['b']),
+            children: Object.freeze([]),
+          }),
+          Object.freeze({ id: 2, name: 'B c', children: Object.freeze([]) }),
+        ]),
+      }),
+    });
+    expect(formatNewick(frozen)).toBe("[&R][note] (A:[b]1,'B c')[r];\n");
+    expect(formatNewick([frozen, frozen])).toBe("[&R][note] (A:[b]1,'B c')[r];\n[&R][note] (A:[b]1,'B c')[r];\n");
+  });
+
   it('refuses a length Newick has no way to write', () => {
     expect(() => formatNewick(tree(inner([leaf('A', NaN)])))).toThrow(
       new Error('Newick cannot express the branch length NaN.'),
