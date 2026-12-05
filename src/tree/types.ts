@@ -39,3 +39,23 @@ export interface PhyloTree {
   comments?: string[];
   root: PhyloNode;
 }
+
+/**
+ * A node as the writer sees it: the same shape, read only. Every {@link PhyloNode} is one, and so is
+ * a node of a tree that is kept immutable and has fields of its own besides these.
+ */
+export interface PhyloNodeView {
+  readonly name?: string;
+  readonly length?: number;
+  readonly comments?: readonly string[];
+  readonly branchComments?: readonly string[];
+  readonly children: readonly PhyloNodeView[];
+}
+
+/** A tree as the writer sees it; every {@link PhyloTree} is one. */
+export interface PhyloTreeView {
+  readonly name?: string;
+  readonly rooted?: boolean;
+  readonly comments?: readonly string[];
+  readonly root: PhyloNodeView;
+}

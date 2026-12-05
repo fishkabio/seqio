@@ -17,7 +17,7 @@
 
 import { decodeText } from '../text';
 import { ScanFailure, TreeScanner } from './newick-scan';
-import { PhyloNode, PhyloTree } from './types';
+import { PhyloNodeView, PhyloTree, PhyloTreeView } from './types';
 
 /** A tree file whose structure is damaged. */
 export class TreeParseError extends Error {
@@ -74,7 +74,7 @@ export function parseNewick(input: string | Uint8Array): PhyloTree[] {
  * source had them. Throws on what Newick cannot express: a length that is not a finite number, and a
  * comment whose brackets do not pair up.
  */
-export function formatNewick(trees: PhyloTree | readonly PhyloTree[]): string {
+export function formatNewick(trees: PhyloTreeView | readonly PhyloTreeView[]): string {
   const out: string[] = [];
   for (const tree of isTreeList(trees) ? trees : [trees]) {
     const start = out.length;
@@ -96,16 +96,16 @@ export function asTreeParseError(error: unknown, text: string, completedTrees: P
   return error instanceof ScanFailure ? new TreeParseError(error.reason, text, error.offset, completedTrees) : error;
 }
 
-function isTreeList(trees: PhyloTree | readonly PhyloTree[]): trees is readonly PhyloTree[] {
+function isTreeList(trees: PhyloTreeView | readonly PhyloTreeView[]): trees is readonly PhyloTreeView[] {
   return Array.isArray(trees);
 }
 
 /** Appends the subtree to `out`. Walks with its own stack, so a very deep tree is not a problem. */
-function writeSubtree(root: PhyloNode, out: string[]): void {
+function writeSubtree(root: PhyloNodeView, out: string[]): void {
   // The nodes on the path from the root to the one being written, each with the index of its next child.
-  const path: PhyloNode[] = [];
+  const path: PhyloNodeView[] = [];
   const nextChild: number[] = [];
-  let node: PhyloNode | undefined = root;
+  let node: PhyloNodeView | undefined = root;
   while (node !== undefined) {
     if (node.children.length > 0) {
       out.push('(');
@@ -119,7 +119,7 @@ function writeSubtree(root: PhyloNode, out: string[]): void {
     node = undefined;
     while (path.length > 0) {
       const last = path.length - 1;
-      const parent: PhyloNode = path[last];
+      const parent: PhyloNodeView = path[last];
       const index = nextChild[last];
       if (index < parent.children.length) {
         nextChild[last] = index + 1;
@@ -136,7 +136,7 @@ function writeSubtree(root: PhyloNode, out: string[]): void {
 }
 
 /** Appends what follows a leaf or a `)`: label, node comments, then `:` with branch comments and length. */
-function writeNodeTail(node: PhyloNode, out: string[]): void {
+function writeNodeTail(node: PhyloNodeView, out: string[]): void {
   const { name, length, comments, branchComments } = node;
   if (name) out.push(formatLabel(name));
   for (const comment of comments ?? []) out.push(formatComment(comment));
