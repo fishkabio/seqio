@@ -12,3 +12,4 @@ export * from './pir';
 export * from './sam';
 export * from './scf';
 export * from './seq-record';
+export * from './tree';

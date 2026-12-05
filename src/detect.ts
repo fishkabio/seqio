@@ -9,6 +9,7 @@
  */
 
 import { decodeText } from './text';
+import { looksLikeNewick } from './tree/newick-scan';
 
 /** A format {@link detectFormat} can recognize. Some are detected before their reader ships. */
 export type SeqFileFormat =
@@ -32,6 +33,7 @@ export type SeqFileFormat =
   | 'gfa'
   | 'pdb'
   | 'ace'
+  | 'newick'
   | 'unknown';
 
 /** MacBinary preamble length: an ABIF may sit 128 bytes into the file behind one. */
@@ -70,7 +72,19 @@ export function detectFormat(bytes: Uint8Array): SeqFileFormat {
   // the directive (not the bare `##FASTA` line, which a README/report could carry) keeps this safe
   // and aligns detection with parseability — the sequence lives only in that section.
   if (detected === 'unknown' && hasGffFastaSection(bytes)) return 'gff';
+  if (detected === 'unknown' && hasNewickTree(bytes)) return 'newick';
   return detected;
+}
+
+/**
+ * Whether the sniff window reads as the start of a Newick tree. Newick has no signature — it opens
+ * with a bare `(` — so the window is run through the tree scanner itself. A tree that fits no such
+ * test (one leaf, no `;` at the end, 8 KB of nothing but opening parentheses) stays 'unknown': the
+ * caller that knows it has a tree file can still hand it to `parseNewick`.
+ */
+function hasNewickTree(bytes: Uint8Array): boolean {
+  const complete = bytes.length <= SNIFF_BYTES;
+  return looksLikeNewick(decodeText(complete ? bytes : bytes.subarray(0, SNIFF_BYTES)), complete);
 }
 
 /** Whether the sniff window has a GFF3 `##FASTA` directive LINE followed by a `>` FASTA record. */

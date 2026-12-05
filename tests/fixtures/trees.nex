@@ -1,0 +1,20 @@
+#NEXUS
+[ID: 0123456789]
+begin taxa;
+	dimensions ntax=4;
+	taxlabels
+		Homo_sapiens
+		Pan_troglodytes
+		'Gorilla gorilla'
+		Pongo_abelii
+		;
+end;
+begin trees;
+	translate
+		1	Homo_sapiens,
+		2	Pan_troglodytes,
+		3	'Gorilla gorilla',
+		4	Pongo_abelii
+		;
+   tree con_50_majrule = [&U] (4[&prob=1.0]:1.71e-02[&length_mean=1.74e-02],3[&prob=1.0]:9.1e-03[&length_mean=9.3e-03],(1[&prob=1.0]:6.7e-03,2[&prob=1.0]:7.2e-03)[&prob=9.8e-01]:2.5e-03[&length_mean=2.6e-03]);
+end;

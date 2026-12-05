@@ -9,6 +9,8 @@ Current API:
 - **ABIF** (`.ab1` / `.abi`) parser, typed chromatogram view, raw reader/writer,
   and mutation helpers.
 - **FASTA / FASTQ / .qual** text writers with Phred+33 quality encoding.
+- **Phylogenetic trees**: Newick reader and writer, and the trees of a NEXUS
+  file (`TRANSLATE` applied). Trees come back as plain nested data.
 
 Planned: SCF and FASTA/FASTQ readers.
 
@@ -77,6 +79,32 @@ if (hasUsableQuality(qualities)) {
 }
 ```
 
+## Trees
+
+```ts
+import { formatNewick, parseNewick, parseNexusTrees, TreeParseError } from '@fishka/seqio';
+
+const [tree] = parseNewick('((A:0.1,B:0.2)95:0.3,C:0.4);');
+
+tree.root.children[0].name; // "95" — an internal label stays text, support value or not
+tree.root.children[0].children[0]; // { name: 'A', length: 0.1, children: [] }
+
+parseNexusTrees(nexusText); // every TREE of every TREES block, leaves named through TRANSLATE
+formatNewick(tree); // "((A:0.1,B:0.2)95:0.3,C:0.4);\n"
+```
+
+Labels are kept verbatim: an underscore in an unquoted label stays an underscore,
+so a leaf still matches the alignment row it was built from. `[...]` comments are
+kept as text — on the node (`comments`) or on its branch (`branchComments`),
+depending on the side of the `:` they were written on — which is where BEAST,
+FigTree and MrBayes keep their annotations.
+
+The readers forgive what can be read only one way (line breaks anywhere, a missing
+final `;`, double-quoted labels, `NaN` lengths), but not a damaged tree shape:
+unmatched parentheses or a file that ends inside a tree throw a `TreeParseError`
+with the line and column, carrying the trees read before the damage in
+`completedTrees`.
+
 ## API
 
 - `parseAbif(input, fileName?)`
@@ -87,6 +115,7 @@ if (hasUsableQuality(qualities)) {
 - `setSequence()`, `setConfidences()`, `setPositions()`,
   `setAveragePeakSpacing()`, `ensureRawDataChannels()`
 - `formatFasta()`, `formatFastq()`, `formatQual()`, `hasUsableQuality()`
+- `parseNewick()`, `formatNewick()`, `parseNexusTrees()`, `TreeParseError`
 
 The library uses `Uint8Array` and `DataView`, with no Node `Buffer` dependency.
 ABIF writing is meaning-lossless rather than byte-for-byte layout preserving:
