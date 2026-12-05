@@ -156,6 +156,62 @@ describe('detectFormat', () => {
     expect(detectFormat(new Uint8Array([0x42, 0x41, 0x4d, 0x01, 0, 0, 0, 0]))).toBe('bam');
   });
 
+  it('detects Newick from a tree that opens the file', () => {
+    expect(detectFormat(fixtureBytes('trees.nwk'))).toBe('newick');
+    expect(detectFormat(ascii('(A,B);'))).toBe('newick');
+    expect(detectFormat(ascii('\n\n  [&R] [a title] ((A:0.1,B:0.2)95:0.3,C);\n'))).toBe('newick');
+    expect(detectFormat(ascii("('Homo sapiens',\n 'Pan troglodytes');\n(C,D);\n"))).toBe('newick');
+    // Only the first tree is looked at: what follows it is the reader's business.
+    expect(detectFormat(ascii('(A,B); trailing prose'))).toBe('newick');
+    // A NEXUS file names itself, whatever it holds.
+    expect(detectFormat(fixtureBytes('trees.nex'))).toBe('nexus');
+  });
+
+  it('does not take prose or a doubtful tree for Newick', () => {
+    // No comma between siblings.
+    expect(detectFormat(ascii('(c) Copyright 2020 Example Inc.\n'))).toBe('unknown');
+    expect(detectFormat(ascii('(A);'))).toBe('unknown');
+    // Reads as a tree, but a whole file has to end with ";".
+    expect(detectFormat(ascii('(a, b) is a pair\n'))).toBe('unknown');
+    expect(detectFormat(ascii('((A,B),C)'))).toBe('unknown');
+    // Broken structure.
+    expect(detectFormat(ascii('(see below), then more;\n'))).toBe('unknown');
+    expect(detectFormat(ascii('(A,B));'))).toBe('unknown');
+    expect(detectFormat(ascii('((A,B),C'))).toBe('unknown');
+    // Does not open with a parenthesis.
+    expect(detectFormat(ascii('A;'))).toBe('unknown');
+    expect(detectFormat(ascii('[section]\nkey=(a,b);\n'))).toBe('unknown');
+  });
+
+  it('detects Newick from the 8 KB head of a longer file, wherever the head is cut', () => {
+    const leaves = Array.from({ length: 2000 }, (_, i) => `L${String(i).padStart(4, '0')}:1e-05`).join(',');
+    // The 12-character prefix puts the cut inside a number: the head ends with "L0681:1e".
+    const cutInNumber = `[&R]       (${leaves});\n`;
+    expect(cutInNumber.slice(8184, 8192)).toBe('L0681:1e');
+    expect(detectFormat(ascii(cutInNumber))).toBe('newick');
+    expect(detectFormat(ascii(`(A,B,'${'x'.repeat(9000)}');`))).toBe('newick');
+    expect(detectFormat(ascii(`(A,B[${'x'.repeat(9000)}]);`))).toBe('newick');
+    expect(detectFormat(ascii(`(A,B);\n${'(C,D);\n'.repeat(2000)}`))).toBe('newick');
+  });
+
+  it('leaves a long file unknown when its head shows no tree', () => {
+    // A head of nothing but opening parentheses: no comma seen yet.
+    expect(detectFormat(ascii(`${'('.repeat(9000)}A${',B)'.repeat(9000)};`))).toBe('unknown');
+    expect(detectFormat(ascii(`(A,B)),${'x'.repeat(9000)}`))).toBe('unknown');
+    expect(detectFormat(ascii(`(c) ${'word '.repeat(2000)}`))).toBe('unknown');
+    // A length cut by the end of the head is forgiven only if more text could complete it.
+    expect(detectFormat(ascii(`(A,B:garbage${'x'.repeat(9000)}`))).toBe('unknown');
+    // An exponent already out of range does not come back with more digits...
+    expect(detectFormat(ascii(`(A,B:1e${'5'.repeat(9000)}`))).toBe('unknown');
+    // ...while a run of digits that long may still be followed by a negative exponent,
+    expect(detectFormat(ascii(`(A,B:1${'0'.repeat(9000)}e-9000);`))).toBe('newick');
+    // or have one whose remaining digits are past the head: the cut falls right after "e-1" / "e+1".
+    const digits = `1${'0'.repeat(8183)}`;
+    expect(`(A,B:${digits}e-1`.length).toBe(8192);
+    expect(detectFormat(ascii(`(A,B:${digits}e-18182);`))).toBe('newick');
+    expect(detectFormat(ascii(`(A,B:${digits}e+18182);`))).toBe('unknown');
+  });
+
   it('returns "unknown" for empty input and non-matching content', () => {
     expect(detectFormat(new Uint8Array(0))).toBe('unknown');
     expect(detectFormat(ascii('hello world'))).toBe('unknown');

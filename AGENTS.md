@@ -12,6 +12,7 @@ CJS builds with type declarations.
 ```
 ├── src/abif/           ABIF reader/writer + typed view + high-level parser
 ├── src/fastx/          FASTA / FASTQ / .qual reader + text writers (Phred+33)
+├── src/tree/           Phylogenetic trees: Newick reader/writer, NEXUS TREES reader
 ├── src/detect.ts       Content-based file-format detection (detectFormat)
 ├── tests/              Jest unit tests + .ab1 fixtures
 ├── dist/               Build output (ESM + CJS), generated, gitignored
@@ -51,6 +52,13 @@ Format detection (`src/detect.ts`, `detectFormat`) is cross-format and content-b
 sniffs the bytes (ABIF magic at offset 0 or 128, `.scf` magic, else the first
 non-whitespace byte past any UTF-8 BOM — `>` or a legacy `;` comment → FASTA, `@` →
 FASTQ), never the file extension.
+
+Trees (`src/tree/`) are the one place where the leniency rule below stops at the data: the
+readers forgive anything that can be read only one way, but a damaged tree SHAPE (unmatched
+parentheses, a file ending inside a tree, a broken `TRANSLATE` table) throws a `TreeParseError`
+carrying the trees read before it. A recovered sequence is still the user's sequence; a guessed
+topology or a leaf attached to the wrong taxon is a wrong result with nothing to show for it.
+`newick-scan.ts` is the one scanner behind `parseNewick`, `parseNexusTrees` and Newick detection.
 
 # Development tips
 

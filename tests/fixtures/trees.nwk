@@ -1,0 +1,2 @@
+((Homo_sapiens:0.0067,Pan_troglodytes:0.0072)100:0.0025,Gorilla_gorilla:0.0091,(Pongo_abelii:0.0171,Hylobates_lar:0.0258)98:0.0033);
+(((Homo_sapiens:0.0067,Pan_troglodytes:0.0072)0.99:0.0025,Gorilla_gorilla:0.0091)0.87:0.0102,Pongo_abelii:0.0171,Hylobates_lar:0.0258);
