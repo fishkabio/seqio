@@ -60,6 +60,14 @@ carrying the trees read before it. A recovered sequence is still the user's sequ
 topology or a leaf attached to the wrong taxon is a wrong result with nothing to show for it.
 `newick-scan.ts` is the one scanner behind `parseNewick`, `parseNexusTrees` and Newick detection.
 
+Alignment readers (`src/msa/`) return rows that mean what they say on their own. What a symbol
+stands for is declared in the file (`FORMAT` in NEXUS, `!Format` in MEGA), and the reader is the only
+place that sees the declaration — so it applies it: the identity symbol (NEXUS `MATCHCHAR`, MEGA
+`Identical`, by default `.` in MEGA and nothing in NEXUS) becomes the state of the first row, a
+declared gap symbol becomes `-`, a declared missing-data symbol becomes `?`. Left in the row, a
+match dot, a gap dot and a missing-data dot are one character to every later reader. Symbols the
+file does not declare are kept as written.
+
 # Development tips
 
 - `npm run build` — dual ESM + CJS build into `dist/`.
