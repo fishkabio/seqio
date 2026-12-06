@@ -41,6 +41,7 @@ const ALIGN_BLOCK = /^[A-Za-z0-9.*?~-]+$/;
 export function parseClustal(input: string | Uint8Array): SeqRecord[] {
   const aln = new Alignment();
   let seenFirst = false;
+  let banner = false;
   for (const line of toLines(input)) {
     // Blank lines separate blocks; a conservation line is indented (no name in column 0).
     if (isBlank(line) || /^\s/.test(line)) continue;
@@ -52,11 +53,15 @@ export function parseClustal(input: string | Uint8Array): SeqRecord[] {
         /multiple (sequence )?alignment/i.test(line) ||
         /^(CLUSTAL|MUSCLE|MAFFT|T-?COFFEE|PROBCONS|KALIGN|MVIEW|PROMALS)/i.test(line)
       ) {
+        banner = true;
         continue;
       }
     }
     const m = /^(\S+)\s+(\S+)/.exec(line); // name + one block (trailing coordinate columns ignored)
-    if (m && ALIGN_BLOCK.test(m[2])) aln.add(m[1], m[2]);
+    // Under a banner every such line is a row, whatever symbols it holds: dropping a block for an
+    // odd character would shift the rest of that row under the wrong columns. With no banner the
+    // symbols are what tells a row from prose.
+    if (m && (banner || ALIGN_BLOCK.test(m[2]))) aln.add(m[1], m[2]);
   }
   return aln.toRecords();
 }

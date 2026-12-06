@@ -9,6 +9,8 @@ Current API:
 - **ABIF** (`.ab1` / `.abi`) parser, typed chromatogram view, raw reader/writer,
   and mutation helpers.
 - **FASTA / FASTQ / .qual** text writers with Phred+33 quality encoding.
+- **Clustal / PHYLIP** alignment writers (`formatClustal`, `formatPhylip`): rows padded to a
+  rectangle, names made one token, what is written reads back.
 - **Phylogenetic trees**: Newick reader and writer, and the trees of a NEXUS
   file (`TRANSLATE` applied). Trees come back as plain nested data.
 
@@ -116,6 +118,7 @@ with the line and column, carrying the trees read before the damage in
 - `setSequence()`, `setConfidences()`, `setPositions()`,
   `setAveragePeakSpacing()`, `ensureRawDataChannels()`
 - `formatFasta()`, `formatFastq()`, `formatQual()`, `hasUsableQuality()`
+- `formatClustal()`, `formatPhylip()`
 - `parseNewick()`, `formatNewick()`, `parseNexusTrees()`, `TreeParseError`
 
 The library uses `Uint8Array` and `DataView`, with no Node `Buffer` dependency.
