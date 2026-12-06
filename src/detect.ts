@@ -48,7 +48,10 @@ const SNIFF_BYTES = 8192;
  * text marker).
  */
 export function detectFormat(bytes: Uint8Array): SeqFileFormat {
-  if (hasAscii(bytes, 0, 'ABIF') || hasAscii(bytes, MACBINARY_OFFSET, 'ABIF')) return 'abif';
+  // A MacBinary header opens with a zero byte (its "old version" field, kept at zero by every
+  // version of the format). Without that test any text with the letters ABIF at offset 128 — a
+  // protein alignment can have them there — would be taken for a trace.
+  if (hasAscii(bytes, 0, 'ABIF') || (bytes[0] === 0 && hasAscii(bytes, MACBINARY_OFFSET, 'ABIF'))) return 'abif';
   if (hasAscii(bytes, 0, '.scf')) return 'scf';
   // BAM's magic is "BAM\1". On disk a BAM is BGZF-compressed (starts with the gzip magic 1f 8b), so
   // this matches only once that wrapper has been inflated — the caller peels gzip before detecting.

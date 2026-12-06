@@ -68,6 +68,11 @@ declared gap symbol becomes `-`, a declared missing-data symbol becomes `?`. Lef
 match dot, a gap dot and a missing-data dot are one character to every later reader. Symbols the
 file does not declare are kept as written.
 
+Alignment writers (`src/msa/msa-write.ts`: `formatClustal`, `formatPhylip`) never throw and write
+what reads back with the readers above: rows are padded to a rectangle, names are made one token,
+Clustal names are made unique (its readers reassemble blocks by name). They do not repair names for
+tree builders.
+
 # Development tips
 
 - `npm run build` — dual ESM + CJS build into `dist/`.

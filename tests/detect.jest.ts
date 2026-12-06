@@ -218,4 +218,20 @@ describe('detectFormat', () => {
     expect(detectFormat(new Uint8Array(0))).toBe('unknown');
     expect(detectFormat(ascii('hello world'))).toBe('unknown');
   });
+  describe('a MacBinary-wrapped trace', () => {
+    const withAbifAt128 = (first: number): Uint8Array => {
+      const bytes = new Uint8Array(140).fill(0x41);
+      bytes[0] = first;
+      bytes.set(new TextEncoder().encode('ABIF'), 128);
+      return bytes;
+    };
+
+    it('is recognised by the zero byte its header opens with and the magic after the header', () => {
+      expect(detectFormat(withAbifAt128(0))).toBe('abif');
+    });
+
+    it('is not seen in a text that merely has the letters ABIF at byte 128', () => {
+      expect(detectFormat(withAbifAt128(0x41))).not.toBe('abif');
+    });
+  });
 });
