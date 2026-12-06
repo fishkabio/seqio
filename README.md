@@ -100,7 +100,8 @@ depending on the side of the `:` they were written on — which is where BEAST,
 FigTree and MrBayes keep their annotations.
 
 The readers forgive what can be read only one way (line breaks anywhere, a missing
-final `;`, double-quoted labels, `NaN` lengths), but not a damaged tree shape:
+final `;`, double-quoted labels, `NaN` lengths, a comment in the middle of an unquoted
+label — `Homo_sapiens[9606].1` is the label `Homo_sapiens.1`), but not a damaged tree shape:
 unmatched parentheses or a file that ends inside a tree throw a `TreeParseError`
 with the line and column, carrying the trees read before the damage in
 `completedTrees`.
