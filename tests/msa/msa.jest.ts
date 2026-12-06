@@ -206,11 +206,54 @@ describe('MSA readers (aligned row = record, gaps preserved)', () => {
     ]);
   });
 
+  it('parseNexus ends the matrix at its semicolon, whatever stands after it on the line', () => {
+    const rows = [
+      { id: 'a', sequence: 'ACGT' },
+      { id: 'b;c', sequence: 'ACGA' },
+    ];
+    expect(parseNexus("#NEXUS\nBEGIN DATA;\nMATRIX\na ACGT\n'b;c' ACGA; END;\n")).toEqual(rows);
+    expect(
+      parseNexus("#NEXUS\nBEGIN DATA;\nMATRIX\na ACGT\n'b;c' ACGA\n; END; BEGIN TREES; TREE t = (a,b); END;\n"),
+    ).toEqual(rows);
+  });
+
   it('parseNexus keeps space-grouped residues in a row (does not drop after the first token)', () => {
     expect(parseNexus('#NEXUS\nMATRIX\nseq1  ACGT ACGT\nseq2  ACGT AACG\n;\n')).toEqual([
       { id: 'seq1', sequence: 'ACGTACGT' },
       { id: 'seq2', sequence: 'ACGTAACG' },
     ]);
+  });
+
+  it('parseNexus reads the matrix of characters, not a matrix of distances that stands before it', () => {
+    const distances = ['BEGIN DISTANCES;', '  FORMAT TRIANGLE=LOWER;', '  MATRIX', '  a 0', '  b 1 0', '  ;', 'END;'];
+    const data = ['BEGIN CHARACTERS;', '  FORMAT DATATYPE=DNA;', '  MATRIX', '  a ACGT', '  b ACGA', '  ;', 'END;'];
+    const rows = [
+      { id: 'a', sequence: 'ACGT' },
+      { id: 'b', sequence: 'ACGA' },
+    ];
+    expect(parseNexus(['#NEXUS', ...distances, ...data].join('\n'))).toEqual(rows);
+    expect(parseNexus(['#NEXUS', ...data, ...distances].join('\n'))).toEqual(rows);
+    // Distances alone are no alignment at all.
+    expect(parseNexus(['#NEXUS', ...distances].join('\n'))).toEqual([]);
+    // A matrix that shares the line with its keyword and its end is passed over just the same.
+    expect(parseNexus(['#NEXUS', 'BEGIN DISTANCES;', 'MATRIX a 0, b 1 0;', 'END;', ...data].join('\n'))).toEqual(rows);
+    // What follows the end of the matrix on its last line is commands again, not more of the matrix.
+    const crowded = [
+      '#NEXUS',
+      'BEGIN DISTANCES;',
+      'MATRIX',
+      'a 0',
+      "'b;c' 1 0; END; BEGIN CHARACTERS;",
+      ...data.slice(1),
+    ];
+    expect(parseNexus(crowded.join('\n'))).toEqual(rows);
+    expect(
+      parseNexus(['#NEXUS', 'BEGIN DISTANCES;', 'MATRIX a 0, b 1 0; END; BEGIN DATA;', ...data.slice(1)].join('\n')),
+    ).toEqual(rows);
+    // ...the MATRIX of the next block among them, with its first row.
+    const oneLine = ['#NEXUS', 'BEGIN DISTANCES;', 'MATRIX', 'a 0', 'b 1 0; END; BEGIN DATA; MATRIX a ACGT', 'b ACGA;'];
+    expect(parseNexus([...oneLine, 'END;'].join('\n'))).toEqual(rows);
+    expect(parseNexus('#NEXUS BEGIN DATA; FORMAT MATCHCHAR=.; MATRIX a ACGT\nb ...A;\nEND;')).toEqual(rows);
   });
 
   describe('MATCHCHAR of NEXUS', () => {

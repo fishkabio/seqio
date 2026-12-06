@@ -137,6 +137,9 @@ export function parsePhylip(input: string | Uint8Array): SeqRecord[] {
  * replaced by that state, a `GAP` symbol becomes `-` and a `MISSING` symbol becomes `?`. Nothing is
  * assumed without a declaration: NEXUS has no default match character.
  *
+ * Only a matrix of characters is read: the MATRIX of a DISTANCES block holds numbers, and is passed
+ * over on the way to the one that holds sequence.
+ *
  * Not supported: label-less matrices (`FORMAT LABELS=NO`, relying on TAXLABELS order), whose rows
  * carry no name and are skipped; and `TRANSPOSE`, whose rows are characters rather than taxa — they
  * are returned as rows all the same, with the match character left unresolved.
@@ -151,31 +154,91 @@ export function parseNexus(input: string | Uint8Array): SeqRecord[] {
   const preamble: string[] = [];
   /** Reads one line of the matrix; returns true when it closes the matrix. */
   const readRow = (line: string): boolean => {
-    const trimmed = line.trim();
-    if (trimmed === ';') return true; // MATRIX ends at a ';'
-    if (isBlank(trimmed)) return false;
-    const endsMatrix = trimmed.endsWith(';');
-    const data = endsMatrix ? trimmed.slice(0, -1).trim() : trimmed;
+    // MATRIX ends at the first ';' — whatever follows it on the line is another command.
+    const end = semicolonIndex(line);
+    const endsMatrix = end >= 0;
+    const data = (endsMatrix ? line.slice(0, end) : line).trim();
+    if (isBlank(data)) return endsMatrix;
     // name + the REST of the row (residues may be space-grouped), unquoting a 'quoted name'.
     const m = /^("(?:[^"]|"")+"|'(?:[^']|'')+'|\S+)\s+(.+)$/.exec(data);
     if (m) aln.add(unquoteNexusLabel(m[1]), m[2].replace(/\s+/g, ''));
     return endsMatrix;
   };
-  for (const line of text.split(/\r\n|\r|\n/)) {
-    if (inMatrix) {
-      if (readRow(line)) break;
-      continue;
+  // Inside a MATRIX of another kind of block (DISTANCES, say): its rows are not sequences.
+  let skipping = false;
+  /** Reads one line outside a matrix of characters; returns true when it opened one and closed it too. */
+  const readLine = (line: string): boolean => {
+    if (skipping) {
+      // The matrix ends at its `;` — and what follows on the line is commands again: an END, the
+      // BEGIN of the block that does hold the sequences.
+      const rest = afterSemicolon(line);
+      if (rest === undefined) return false;
+      skipping = false;
+      return readLine(rest);
     }
-    const opening = /^\s*matrix\b(.*)$/i.exec(line); // the MATRIX keyword opens the data
-    if (!opening) {
+    // The MATRIX keyword opens the data. It starts a command: a line, or what follows a `;` on one.
+    const at = matrixCommandStart(line);
+    if (at < 0) {
       preamble.push(line);
-      continue;
+      return false;
+    }
+    preamble.push(line.slice(0, at));
+    const rest = line.slice(at).replace(/^\s*matrix\b/i, '');
+    if (!holdsCharacters(nexusContext(preamble.join('\n')).block)) {
+      skipping = true;
+      return readLine(rest);
     }
     inMatrix = true;
     // The first row may share the line with the keyword.
-    if (readRow(opening[1])) break;
+    return readRow(rest);
+  };
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (inMatrix ? readRow(line) : readLine(line)) break;
   }
-  return applySymbolRoles(aln.toRecords(), nexusSymbolRoles(preamble.join('\n')), nexusSites);
+  return applySymbolRoles(aln.toRecords(), nexusSymbolRoles(nexusContext(preamble.join('\n')).format), nexusSites);
+}
+
+/**
+ * Returns where on a line a MATRIX command starts — at its beginning, or right after the `;` of
+ * another command — or -1 when the line has none.
+ */
+function matrixCommandStart(line: string): number {
+  let start = 0;
+  for (let index = 0; index <= line.length; index++) {
+    if (index === line.length || line[index] === ';') {
+      if (/^\s*matrix\b/i.test(line.slice(start))) return start;
+      start = index + 1;
+    } else {
+      const close = quotedSpanEnd(line, index);
+      if (close > 0) index = close - 1;
+    }
+  }
+  return -1;
+}
+
+/** Returns the index of the first `;` of a line that is not inside a quoted span, or -1. */
+function semicolonIndex(line: string): number {
+  for (let index = 0; index < line.length; index++) {
+    if (line[index] === ';') return index;
+    const close = quotedSpanEnd(line, index);
+    if (close > 0) index = close - 1;
+  }
+  return -1;
+}
+
+/** Returns what follows that `;`, if the line has one. */
+function afterSemicolon(line: string): string | undefined {
+  const index = semicolonIndex(line);
+  return index < 0 ? undefined : line.slice(index + 1);
+}
+
+/**
+ * Tells whether the MATRIX of a block is a matrix of characters — rows of sequence. DATA and
+ * CHARACTERS blocks hold one; a DISTANCES block has a MATRIX too, of numbers. A MATRIX outside any
+ * block is taken for sequence: a file cut down to its matrix is still readable.
+ */
+function holdsCharacters(block: string): boolean {
+  return block === '' || block === 'data' || block === 'characters';
 }
 
 /** A label as it is meant: without its quotes, a doubled quote inside standing for one. */
@@ -244,15 +307,31 @@ const GAP_SYMBOL = '-';
 const MISSING_SYMBOL = '?';
 
 /**
- * Reads the symbols declared by the FORMAT command of the block a MATRIX is in. A block boundary
- * forgets the FORMAT before it: the command of another block says nothing about this matrix.
+ * Where a MATRIX stands, judging by the commands before it: the name of its block, in lower case
+ * (empty outside any block), and the FORMAT command of that block. A block boundary forgets the
+ * FORMAT before it: the command of another block says nothing about this matrix.
  */
-function nexusSymbolRoles(preamble: string): SymbolRoles {
+function nexusContext(preamble: string): { block: string; format: string } {
+  let block = '';
   let format = '';
-  for (const command of splitCommands(preamble)) {
-    if (/^\s*(?:begin|end|endblock)\b/i.test(command)) format = '';
-    else if (/^\s*format\b/i.test(command)) format = command;
+  // The `#NEXUS` header has no `;` of its own: it stands in front of the first command.
+  for (const command of splitCommands(preamble.replace(/^\s*#nexus\b/i, ''))) {
+    const begin = /^\s*begin\s+(\S+)/i.exec(command);
+    if (begin) {
+      block = begin[1].toLowerCase();
+      format = '';
+    } else if (/^\s*(?:end|endblock)\b/i.test(command)) {
+      block = '';
+      format = '';
+    } else if (/^\s*format\b/i.test(command)) {
+      format = command;
+    }
   }
+  return { block, format };
+}
+
+/** Reads the symbols a FORMAT command declares (see {@link nexusContext}). */
+function nexusSymbolRoles(format: string): SymbolRoles {
   // A quoted list of values (SYMBOLS="...") is data, not options: nothing is to be read out of it.
   // A quoted single character is a symbol and stays.
   const options = format.replace(/(['"])((?:(?!\1)[\s\S])*)\1/g, (span: string, _quote: string, value: string) =>

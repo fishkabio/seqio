@@ -200,6 +200,10 @@ export class TreeScanner {
     const open: PhyloNode[] = [];
     let node = root;
     let phase = Phase.Fresh;
+    // Where the unquoted label of `node` may go on: the position right after it, or right after a
+    // comment that itself began there. Anything else — a blank, a quoted label — puts an end to it.
+    let labelBlanks = false;
+    let labelResume = -1;
     for (;;) {
       this.skipSpace();
       const at = this.pos;
@@ -240,9 +244,11 @@ export class TreeScanner {
         this.terminated = true;
         break;
       } else if (code === OPEN_BRACKET) {
+        const insideLabel = phase === Phase.Labeled && at === labelResume;
         const comment = this.readComment();
         if (phase >= Phase.Colon) (node.branchComments ??= []).push(comment);
         else (node.comments ??= []).push(comment);
+        labelResume = insideLabel ? this.pos : -1;
       } else if (code === COLON) {
         if (phase >= Phase.Colon) throw new ScanFailure("Unexpected ':': the node already has one", at, false);
         phase = Phase.Colon;
@@ -254,13 +260,23 @@ export class TreeScanner {
       } else if (phase === Phase.Length) {
         throw new ScanFailure('Unexpected text after a branch length', at, false);
       } else if (phase === Phase.Labeled) {
-        throw new ScanFailure('Unexpected text after a label: a node has one label', at, false);
+        // `Genus_species[9606].1` — a comment in the middle of an unquoted label, touching it on both
+        // sides, as Rfam writes a taxon id. The label goes on after it: read any other way the file
+        // has no tree in it at all. With a blank anywhere between the two pieces — before the
+        // comment, after it, or between two comments — they are two labels, which is damage.
+        if (at !== labelResume || isQuote(code)) {
+          throw new ScanFailure('Unexpected text after a label: a node has one label', at, false);
+        }
+        node.name = (node.name ?? '') + this.readUnquotedLabel(labelBlanks);
+        labelResume = this.resumeOfLabel();
       } else {
         // A bare label is a whole tree of one leaf. Blanks are not allowed in that one: otherwise any
         // text with no punctuation in it — a file of another format — would read as such a tree.
-        const allowBlanks = open.length > 0 || phase === Phase.Closed;
-        const name = isQuote(code) ? this.readQuoted() : this.readUnquotedLabel(allowBlanks);
+        labelBlanks = open.length > 0 || phase === Phase.Closed;
+        const quoted = isQuote(code);
+        const name = quoted ? this.readQuoted() : this.readUnquotedLabel(labelBlanks);
         if (name.length > 0) node.name = name;
+        labelResume = quoted ? -1 : this.resumeOfLabel();
         phase = Phase.Labeled;
       }
     }
@@ -269,6 +285,14 @@ export class TreeScanner {
     if (rooted !== undefined) tree.rooted = rooted;
     if (treeComments.length > 0) tree.comments = treeComments;
     return tree;
+  }
+
+  /**
+   * Returns the position an unquoted label just read may go on from — the current one — or -1 when
+   * a blank followed the label: what comes after a blank is not part of it.
+   */
+  private resumeOfLabel(): number {
+    return this.pos > 0 && !isSpace(this.text.charCodeAt(this.pos - 1)) ? this.pos : -1;
   }
 
   /**

@@ -163,6 +163,8 @@ describe('detectFormat', () => {
     expect(detectFormat(ascii("('Homo sapiens',\n 'Pan troglodytes');\n(C,D);\n"))).toBe('newick');
     // Only the first tree is looked at: what follows it is the reader's business.
     expect(detectFormat(ascii('(A,B); trailing prose'))).toBe('newick');
+    // A leaf name written around a comment, as Rfam writes a taxon id.
+    expect(detectFormat(ascii('((_a/1-72_Homo_sapiens[9606].1:0.1,b[5].2:0.2)0.9:0.1,c);'))).toBe('newick');
     // A NEXUS file names itself, whatever it holds.
     expect(detectFormat(fixtureBytes('trees.nex'))).toBe('nexus');
   });

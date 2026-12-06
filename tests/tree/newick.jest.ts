@@ -341,11 +341,58 @@ describe('parseNewick', () => {
       expect(locationOf("('A' 'B',C);")).toEqual([reason, 5, 1, 6]);
       expect(locationOf("('A'B,C);")).toEqual([reason, 4, 1, 5]);
       expect(locationOf("(A,B)'x' y;")).toEqual([reason, 9, 1, 10]);
+      // A comment between two labels does not make them one, unless it touches both.
+      expect(locationOf('(A [note] B,C);')).toEqual([reason, 10, 1, 11]);
+      expect(locationOf('(A[note] B,C);')).toEqual([reason, 9, 1, 10]);
+      expect(locationOf('(A [note]B,C);')).toEqual([reason, 9, 1, 10]);
+      expect(locationOf("('A'[note]B,C);")).toEqual([reason, 10, 1, 11]);
+      expect(locationOf("(A[note]'B',C);")).toEqual([reason, 8, 1, 9]);
+      // A run of comments attaches only as a whole: one blank anywhere in it breaks the label.
+      expect(locationOf('(A [one][two]B,C);')).toEqual([reason, 13, 1, 14]);
+      expect(locationOf('(A[one] [two][three]B,C);')).toEqual([reason, 20, 1, 21]);
+    });
+
+    it('reads a label written around a comment as one label', () => {
+      // Rfam writes the taxon id this way, in the middle of every leaf name.
+      expect(rootOf('(_X1.1/1-72_Homo_sapiens[9606].1:0.1,B)0.95:0.2;')).toEqual({
+        name: '0.95',
+        length: 0.2,
+        children: [
+          { name: '_X1.1/1-72_Homo_sapiens.1', length: 0.1, comments: ['9606'], children: [] },
+          { name: 'B', children: [] },
+        ],
+      });
+      // Several comments, a label that goes on with a blank in it, and the label of an inner node.
+      expect(rootOf('(a[1][2]b c,d)e[3]f;')).toEqual({
+        name: 'ef',
+        comments: ['3'],
+        children: [
+          { name: 'ab c', comments: ['1', '2'], children: [] },
+          { name: 'd', children: [] },
+        ],
+      });
+      // A label may be interrupted more than once.
+      expect(rootOf('(a[1]b[2]c,d);')).toEqual({
+        children: [
+          { name: 'abc', comments: ['1', '2'], children: [] },
+          { name: 'd', children: [] },
+        ],
+      });
+      // A comment after the label is still just a comment.
+      expect(rootOf('(a[1],b[2]:3);')).toEqual({
+        children: [
+          { name: 'a', comments: ['1'], children: [] },
+          { name: 'b', comments: ['2'], length: 3, children: [] },
+        ],
+      });
     });
 
     it('rejects text with no punctuation, which is some other kind of file', () => {
       const reason = 'Unexpected text after a label: a node has one label';
       expect(locationOf('hello world')).toEqual([reason, 6, 1, 7]);
+      expect(locationOf('see [1] for details')).toEqual([reason, 8, 1, 9]);
+      // A bare label may be written around a comment, but still holds no blank.
+      expect(locationOf('see[1]the notes')).toEqual([reason, 10, 1, 11]);
       expect(locationOf('>seq1\nACGT\n')).toEqual([reason, 6, 2, 1]);
     });
 
