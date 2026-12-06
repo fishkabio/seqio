@@ -129,32 +129,274 @@ export function parsePhylip(input: string | Uint8Array): SeqRecord[] {
 
 /**
  * Read a NEXUS (`.nex`) DATA/CHARACTERS block's MATRIX. Handles interleaved matrices (names
- * repeat across blocks), space-grouped rows, and a final row that closes the matrix with `;`.
+ * repeat across blocks), space-grouped rows, a first row written on the MATRIX line itself, and a
+ * final row that closes the matrix with `;`.
  *
- * Not resolved (kept verbatim / unsupported): `FORMAT MATCHCHAR=.` — a `.` meaning "same residue
- * as the first taxon here" is left literal rather than substituted; and label-less matrices
- * (`FORMAT LABELS=NO`, relying on TAXLABELS order) whose rows carry no name are skipped.
+ * The symbols the block's FORMAT command declares are resolved, so every row means what it says on
+ * its own (see {@link applySymbolRoles}): `MATCHCHAR` — "same state as the first taxon here" — is
+ * replaced by that state, a `GAP` symbol becomes `-` and a `MISSING` symbol becomes `?`. Nothing is
+ * assumed without a declaration: NEXUS has no default match character.
+ *
+ * Not supported: label-less matrices (`FORMAT LABELS=NO`, relying on TAXLABELS order), whose rows
+ * carry no name and are skipped; and `TRANSPOSE`, whose rows are characters rather than taxa — they
+ * are returned as rows all the same, with the match character left unresolved.
  */
 export function parseNexus(input: string | Uint8Array): SeqRecord[] {
-  const text = decodeText(input).replace(/\[[^\]]*\]/g, ''); // drop [ … ] comments (may be inline)
+  // Comments may be inline — in the middle of a row, too, and over a line break, which then breaks
+  // no row. A bracket inside a quoted taxon name is part of the name.
+  const text = stripComments(decodeText(input), { literalQuotes: `'"` });
   const aln = new Alignment();
   let inMatrix = false;
-  for (const line of text.split(/\r\n|\r|\n/)) {
-    if (!inMatrix) {
-      if (/^\s*matrix\b/i.test(line)) inMatrix = true; // the MATRIX keyword opens the data
-      continue;
-    }
+  // Everything before the MATRIX: the FORMAT command of its block is in there.
+  const preamble: string[] = [];
+  /** Reads one line of the matrix; returns true when it closes the matrix. */
+  const readRow = (line: string): boolean => {
     const trimmed = line.trim();
-    if (trimmed === ';') break; // MATRIX ends at a ';'
-    if (isBlank(trimmed)) continue;
+    if (trimmed === ';') return true; // MATRIX ends at a ';'
+    if (isBlank(trimmed)) return false;
     const endsMatrix = trimmed.endsWith(';');
     const data = endsMatrix ? trimmed.slice(0, -1).trim() : trimmed;
     // name + the REST of the row (residues may be space-grouped), unquoting a 'quoted name'.
-    const m = /^("[^"]+"|'[^']+'|\S+)\s+(.+)$/.exec(data);
-    if (m) aln.add(m[1].replace(/^['"]|['"]$/g, ''), m[2].replace(/\s+/g, ''));
-    if (endsMatrix) break;
+    const m = /^("(?:[^"]|"")+"|'(?:[^']|'')+'|\S+)\s+(.+)$/.exec(data);
+    if (m) aln.add(unquoteNexusLabel(m[1]), m[2].replace(/\s+/g, ''));
+    return endsMatrix;
+  };
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    if (inMatrix) {
+      if (readRow(line)) break;
+      continue;
+    }
+    const opening = /^\s*matrix\b(.*)$/i.exec(line); // the MATRIX keyword opens the data
+    if (!opening) {
+      preamble.push(line);
+      continue;
+    }
+    inMatrix = true;
+    // The first row may share the line with the keyword.
+    if (readRow(opening[1])) break;
   }
-  return aln.toRecords();
+  return applySymbolRoles(aln.toRecords(), nexusSymbolRoles(preamble.join('\n')), nexusSites);
+}
+
+/** A label as it is meant: without its quotes, a doubled quote inside standing for one. */
+function unquoteNexusLabel(label: string): string {
+  const quote = label[0];
+  if ((quote !== "'" && quote !== '"') || label.length < 2 || !label.endsWith(quote)) return label;
+  return label
+    .slice(1, -1)
+    .split(quote + quote)
+    .join(quote);
+}
+
+/**
+ * Splits text into commands at every `;` that is not inside a quoted span — a title may hold one.
+ * A quote has to close on its line to open a span, as in {@link stripComments}.
+ */
+function splitCommands(text: string): string[] {
+  const commands: string[] = [];
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (char === ';') {
+      commands.push(text.slice(start, index));
+      start = index + 1;
+    } else {
+      const close = quotedSpanEnd(text, index);
+      if (close > 0) index = close - 1;
+    }
+  }
+  commands.push(text.slice(start));
+  return commands;
+}
+
+/**
+ * Returns the index just past the quote that closes the quoted span opened at `start`, or -1 when
+ * no span opens there. A quote opens one only where a token starts and only if it closes on the
+ * same line: anywhere else it is an apostrophe (`O'Brien`), which must not pair up with the next
+ * one down the file and hide what stands between them.
+ */
+function quotedSpanEnd(text: string, start: number): number {
+  const quote = text[start];
+  if (quote !== "'" && quote !== '"') return -1;
+  if (start > 0 && !/[\s=;,]/.test(text[start - 1])) return -1;
+  for (let index = start + 1; index < text.length; index++) {
+    const char = text[index];
+    if (char === '\n' || char === '\r') return -1;
+    if (char !== quote) continue;
+    // A doubled quote is a quote inside the span, not its end.
+    if (text[index + 1] === quote) index++;
+    else return index + 1;
+  }
+  return -1;
+}
+
+/** What the symbols of a matrix stand for, as its file declares them. */
+interface SymbolRoles {
+  /** "The same state as the first row has in this column." */
+  readonly identity?: string;
+  readonly gap?: string;
+  readonly missing?: string;
+  /** Whether a letter used as a symbol differs from the same letter in the other case. */
+  readonly respectCase: boolean;
+}
+
+const GAP_SYMBOL = '-';
+const MISSING_SYMBOL = '?';
+
+/**
+ * Reads the symbols declared by the FORMAT command of the block a MATRIX is in. A block boundary
+ * forgets the FORMAT before it: the command of another block says nothing about this matrix.
+ */
+function nexusSymbolRoles(preamble: string): SymbolRoles {
+  let format = '';
+  for (const command of splitCommands(preamble)) {
+    if (/^\s*(?:begin|end|endblock)\b/i.test(command)) format = '';
+    else if (/^\s*format\b/i.test(command)) format = command;
+  }
+  // A quoted list of values (SYMBOLS="...") is data, not options: nothing is to be read out of it.
+  // A quoted single character is a symbol and stays.
+  const options = format.replace(/(['"])((?:(?!\1)[\s\S])*)\1/g, (span: string, _quote: string, value: string) =>
+    value.length === 1 ? span : ' ',
+  );
+  const symbolOf = (keyword: string): string | undefined => {
+    const m = new RegExp(`\\b${keyword}\\s*=\\s*(?:'([^'])'|"([^"])"|([^\\s'"]))`, 'i').exec(options);
+    return m ? (m[1] ?? m[2] ?? m[3]) : undefined;
+  };
+  return {
+    // The rows of a transposed matrix are characters: its first row is not a taxon to copy from.
+    identity: /\btranspose\b/i.test(options) ? undefined : symbolOf('matchchar'),
+    gap: symbolOf('gap'),
+    missing: symbolOf('missing'),
+    respectCase: /\brespectcase\b/i.test(options),
+  };
+}
+
+/** Splits a row into its sites: the pieces that each fill one column of the matrix. */
+type SiteSplitter = (sequence: string) => readonly string[];
+
+/** One character, one site — every format but NEXUS. */
+const characterSites: SiteSplitter = sequence => Array.from(sequence);
+
+const GROUP_CLOSERS: Record<string, string | undefined> = { '{': '}', '(': ')' };
+
+/**
+ * The sites of a NEXUS row. A site is one character, or a set of states written in braces or
+ * parentheses — `{AG}`, `(AG)` — which is several characters and still one column. A group that is
+ * never closed is not one.
+ */
+const nexusSites: SiteSplitter = sequence => {
+  if (!/[{(]/.test(sequence)) return characterSites(sequence);
+  const sites: string[] = [];
+  // Once a closer is known to be absent from the rest of the row it is not looked for again.
+  const absent = new Set<string>();
+  for (let index = 0; index < sequence.length; ) {
+    const closer = GROUP_CLOSERS[sequence[index]];
+    const end = closer === undefined || absent.has(closer) ? -1 : sequence.indexOf(closer, index + 1);
+    if (closer !== undefined && end < 0) absent.add(closer);
+    const next = end < 0 ? index + 1 : end + 1;
+    sites.push(sequence.slice(index, next));
+    index = next;
+  }
+  return sites;
+};
+
+/**
+ * Rewrites the rows so that none of them needs the file's declarations to be read:
+ * - the identity symbol, in every row but the first, becomes the state the first row has at that
+ *   site — its gap or its missing-data symbol included, which is what "the same" means there. It
+ *   stays as written where there is nothing to copy: past the end of the first row, or over an
+ *   identity symbol of the first row itself;
+ * - the declared gap symbol becomes `-` and the declared missing-data symbol becomes `?`. Left as
+ *   declared, a missing-data `.` and a gap `.` would be the same character to every later reader.
+ *
+ * Rows are compared site by site, not character by character: see {@link nexusSites}.
+ */
+function applySymbolRoles(
+  records: SeqRecord[],
+  roles: SymbolRoles,
+  sitesOf: SiteSplitter = characterSites,
+): SeqRecord[] {
+  const fold = (symbol: string): string => (roles.respectCase ? symbol : symbol.toLowerCase());
+  const identity = roles.identity === undefined ? undefined : fold(roles.identity);
+  const gap = roles.gap === undefined || roles.gap === GAP_SYMBOL ? undefined : fold(roles.gap);
+  const missing = roles.missing === undefined || roles.missing === MISSING_SYMBOL ? undefined : fold(roles.missing);
+  const first = records[0];
+  if (first === undefined || (identity === undefined && gap === undefined && missing === undefined)) return records;
+
+  const reference = sitesOf(first.sequence);
+  return records.map((record, index) => {
+    const { sequence } = record;
+    let rewritten = '';
+    for (const [site, written] of sitesOf(sequence).entries()) {
+      let symbol = written;
+      if (index > 0 && fold(symbol) === identity) {
+        const meant = reference[site];
+        if (meant !== undefined && fold(meant) !== identity) symbol = meant;
+      }
+      // A set of states is rewritten member by member; its delimiters are not symbols.
+      for (const member of symbol) {
+        const folded = fold(member);
+        rewritten += folded === gap ? GAP_SYMBOL : folded === missing ? MISSING_SYMBOL : member;
+      }
+    }
+    return rewritten === sequence ? record : { ...record, sequence: rewritten };
+  });
+}
+
+/**
+ * Removes the comments of a file: `[…]`, which may hold further comments inside, and — where the
+ * format has them — spans between `commentQuotes`. Inside a comment of one kind the marks of the
+ * other mean nothing, and neither do they inside a span between `literalQuotes` (a quoted name),
+ * which is kept as written and has to close on its own line.
+ *
+ * A comment leaves nothing behind, a line break inside it included — unless `keepLineBreaks` asks
+ * for those, for a format whose rows are told apart by where a line starts.
+ *
+ * A comment that is never closed is not a comment: the mark that would have opened it, and
+ * everything after it, are kept as written.
+ */
+function stripComments(
+  text: string,
+  options: { literalQuotes?: string; commentQuotes?: string; keepLineBreaks?: boolean },
+): string {
+  const { literalQuotes = '', commentQuotes = '', keepLineBreaks = false } = options;
+  const remains = (comment: string): string => (keepLineBreaks ? comment.replace(/[^\r\n]/g, '') : '');
+  let kept = '';
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (char === '[') {
+      const end = nestedCommentEnd(text, index);
+      if (end < 0) return kept + text.slice(index);
+      kept += remains(text.slice(index, end));
+      index = end;
+    } else if (commentQuotes.includes(char)) {
+      const close = text.indexOf(char, index + 1);
+      if (close < 0) return kept + text.slice(index);
+      kept += remains(text.slice(index, close + 1));
+      index = close + 1;
+    } else if (literalQuotes.includes(char)) {
+      const end = quotedSpanEnd(text, index);
+      const next = end < 0 ? index + 1 : end;
+      kept += text.slice(index, next);
+      index = next;
+    } else {
+      kept += char;
+      index++;
+    }
+  }
+  return kept;
+}
+
+/** Returns the index just past the `]` that closes the comment opened at `start`, or -1. */
+function nestedCommentEnd(text: string, start: number): number {
+  let depth = 0;
+  for (let index = start; index < text.length; index++) {
+    const char = text[index];
+    if (char === '[') depth++;
+    else if (char === ']' && --depth === 0) return index + 1;
+  }
+  return -1;
 }
 
 /** Read a GCG/MSF (`.msf`) alignment (the sequence blocks after the header's `//`). */
@@ -186,59 +428,63 @@ export function parseMsf(input: string | Uint8Array): SeqRecord[] {
  *
  * MEGA files open with `#mega` (or `#MEGA`), carry `!Command …;` directives (Title/Format/…), then
  * the sequences as `#Name residues` rows — interleaved (each name repeats per block) or with the
- * residues wrapped onto following lines. Rows are accumulated by name. Gap `-` and the identity
- * match-char `.` are kept verbatim (de-gapping is the caller's choice; note `.` means "same as the
- * first sequence" in MEGA, like NEXUS). Deliberately lenient: never throws.
+ * residues wrapped onto following lines. Rows are accumulated by name. Comments — `[…]`, which may
+ * nest, and `"…"` — are dropped wherever they are.
+ *
+ * The symbols are resolved, so every row means what it says on its own (see
+ * {@link applySymbolRoles}). The identity symbol — `.`, or whatever `!Format Identical=` names —
+ * means "same residue as the first sequence here" and is replaced by that residue. A symbol that
+ * `!Format` declares for gaps (`Indel=`) becomes `-`, one for missing data (`Missing=`) becomes `?`;
+ * a dot given either of those roles is not an identity symbol.
+ *
+ * Deliberately lenient: never throws.
  */
 export function parseMega(input: string | Uint8Array): SeqRecord[] {
   const aln = new Alignment();
   let current: string | undefined;
-  let inCommand = false; // inside a multi-line `!…;` directive
-  let inComment = false; // inside a `"…"` comment (MEGA allows it to span wrapped residue lines)
-  // Strip MEGA's `"…"` comments (carrying the open state across lines) and all whitespace.
-  const clean = (s: string): string => {
-    let out = '';
-    for (const c of s) {
-      if (inComment) {
-        if (c === '"') inComment = false;
-      } else if (c === '"') {
-        inComment = true;
-      } else {
-        out += c;
-      }
+  let command: string | undefined; // text of the `!…;` directive being read, which may wrap
+  let format: string | undefined;
+  // Both kinds of comment go first, in one scan: a bracket inside "…" is not a comment, nor is a
+  // quote inside […], and a comment may sit in the middle of a row or run over several lines.
+  // Line breaks inside a comment stay: a row is recognised by the `#` its line starts with.
+  const text = stripComments(decodeText(input), { commentQuotes: '"', keepLineBreaks: true });
+  for (const line of text.split(/\r\n|\r|\n/)) {
+    let rest = line.trim();
+    // Directives first, as many as the line holds: each runs to its own `;`.
+    while (rest.length > 0 && (command !== undefined || rest.startsWith('!'))) {
+      const end = rest.indexOf(';');
+      command = `${command ?? ''} ${end < 0 ? rest : rest.slice(0, end)}`;
+      if (end < 0) break; // the directive wraps onto later lines
+      if (/^\s*!\s*format\b/i.test(command)) format = command;
+      command = undefined;
+      rest = rest.slice(end + 1).trim();
     }
-    return out.replace(/\s+/g, '');
-  };
-  for (const line of toLines(input)) {
-    if (inComment) {
-      // Mid-comment: strip until it closes; whatever follows on this line is residues.
-      const res = clean(line);
-      if (current !== undefined && res) aln.add(current, res);
-      continue;
-    }
-    const t = line.trim();
-    if (t.length === 0) continue;
-    if (inCommand) {
-      if (t.includes(';')) inCommand = false; // directive ends at its ';'
-      continue;
-    }
-    if (/^#mega\b/i.test(t)) continue; // format header
-    if (t.startsWith('!')) {
-      if (!t.includes(';')) inCommand = true; // a directive that wraps onto later lines
-      continue;
-    }
-    if (t.startsWith('#')) {
+    if (rest.length === 0 || command !== undefined) continue;
+    if (/^#mega\b/i.test(rest)) continue; // format header
+    if (rest.startsWith('#')) {
       // `#Name` optionally followed by residues on the same line.
-      const m = /^#(\S+)\s*(.*)$/.exec(t);
+      const m = /^#(\S+)\s*(.*)$/.exec(rest);
       if (m) {
         current = m[1];
-        const res = clean(m[2]);
+        const res = stripWhitespace(m[2]);
         if (res) aln.add(current, res);
       }
     } else if (current !== undefined) {
-      const res = clean(t); // wrapped residues for the current sequence
-      if (res) aln.add(current, res);
+      aln.add(current, stripWhitespace(rest)); // wrapped residues for the current sequence
     }
   }
-  return aln.toRecords();
+  return applySymbolRoles(aln.toRecords(), megaSymbolRoles(format));
+}
+
+/**
+ * Reads the symbols a MEGA `!Format` command leaves in force. Without a declaration the identity
+ * symbol is the customary `.` — unless the command gives the dot to gaps or to missing data.
+ */
+function megaSymbolRoles(format = ''): SymbolRoles {
+  const symbolOf = (keyword: string): string | undefined =>
+    new RegExp(`\\b(?:${keyword})\\s*=\\s*([^\\s;])`, 'i').exec(format)?.[1];
+  const gap = symbolOf('indel');
+  const missing = symbolOf('missing');
+  const identity = symbolOf('identical|matchchar') ?? (gap === '.' || missing === '.' ? undefined : '.');
+  return { identity, gap, missing, respectCase: false };
 }

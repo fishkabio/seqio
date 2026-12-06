@@ -46,8 +46,98 @@ describe('MSA readers (aligned row = record, gaps preserved)', () => {
     ].join('\n');
     expect(parseMega(meg)).toEqual([
       { id: 'taxonA', sequence: 'ACGTACGTGGGG' },
-      { id: 'taxonB', sequence: 'ACGAA.GTGG-G' },
+      { id: 'taxonB', sequence: 'ACGAACGTGG-G' },
     ]);
+  });
+
+  describe('the identity symbol of MEGA', () => {
+    const mega = (format: string[], rows: string[]): string => ['#mega', '!Title t;', ...format, ...rows].join('\n');
+
+    it('is the dot when the file names none, and stands for the residue of the first sequence', () => {
+      expect(parseMega(mega([], ['#first ACG-TT', '#second ..A..C', '#third T.....']))).toEqual([
+        { id: 'first', sequence: 'ACG-TT' },
+        { id: 'second', sequence: 'ACA-TC' },
+        { id: 'third', sequence: 'TCG-TT' },
+      ]);
+    });
+
+    it('is the symbol the Format command names, under either keyword, and then the dot is not one', () => {
+      const rows = ['#first ACGT', '#second *.*G'];
+      const expected = [
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'A.GG' },
+      ];
+      expect(parseMega(mega(['!Format DataType=DNA Identical=* Indel=-;'], rows))).toEqual(expected);
+      expect(parseMega(mega(['!format datatype=dna matchchar = * ;'], rows))).toEqual(expected);
+      // The command may wrap, and the symbol may be the last thing before its ';'.
+      expect(parseMega(mega(['!Format DataType=DNA', '  Missing=? Identical=*;'], rows))).toEqual(expected);
+    });
+
+    it('is not the dot when the Format command gives the dot another role, and that role is written out', () => {
+      const rows = ['#first ACGT', '#second A..T'];
+      // A dot that is a gap and a dot that is missing data must not come out as the same character.
+      expect(parseMega(mega(['!Format DataType=DNA Indel=.;'], rows))).toEqual([
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'A--T' },
+      ]);
+      expect(parseMega(mega(['!Format DataType=DNA Missing=.;'], rows))).toEqual([
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'A??T' },
+      ]);
+      // Other commands say nothing about symbols, on a line of their own or after the Format command.
+      const resolved = [
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'ACGT' },
+      ];
+      expect(parseMega(mega(['!Description Indel=. is not a format command;'], rows))).toEqual(resolved);
+      expect(parseMega(mega(['!Format DataType=DNA; !Description Missing=A;'], rows))).toEqual(resolved);
+      // ...and the Format command counts wherever on the line it stands.
+      expect(parseMega(['#mega', '!Title demo; !Format Missing=.;', '#first AC', '#second .C'].join('\n'))).toEqual([
+        { id: 'first', sequence: 'AC' },
+        { id: 'second', sequence: '?C' },
+      ]);
+    });
+
+    it('copies missing data and gaps of the first sequence as what they are', () => {
+      const rows = ['#first A.G~', '#second **C*'];
+      expect(parseMega(mega(['!Format DataType=DNA Identical=* Missing=. Indel=~;'], rows))).toEqual([
+        { id: 'first', sequence: 'A?G-' },
+        { id: 'second', sequence: 'A?C-' },
+      ]);
+    });
+
+    it('is not read out of a comment, and comments take no column', () => {
+      const text = [
+        '#mega',
+        '!Title a [COI] set;',
+        '!Format DataType=DNA [was Identical=*] Identical=.;',
+        '[        1  [nested]  2 ]',
+        '#first A[note]CG "old style" T',
+        '#second ..[x].A',
+      ].join('\n');
+      expect(parseMega(text)).toEqual([
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'ACGA' },
+      ]);
+      // A bracket inside a quoted comment is not a comment, and the other way round.
+      expect(parseMega(['#mega', '#first A"["C', '#second G"]"T', '#third [a " b] .['].join('\n'))).toEqual([
+        { id: 'first', sequence: 'AC' },
+        { id: 'second', sequence: 'GT' },
+        { id: 'third', sequence: 'A[' },
+      ]);
+      // A bracket that never closes is not a comment.
+      expect(parseMega('#mega\n#first AC\n#second .[')).toEqual([
+        { id: 'first', sequence: 'AC' },
+        { id: 'second', sequence: 'A[' },
+      ]);
+    });
+
+    it('is left as written where the first sequence has nothing to copy', () => {
+      expect(parseMega(mega([], ['#first AC.T', '#second ....GG.']))).toEqual([
+        { id: 'first', sequence: 'AC.T' },
+        { id: 'second', sequence: 'AC.TGG.' },
+      ]);
+    });
   });
 
   it('parseMega handles a multi-line !directive and residues wrapped onto following lines', () => {
@@ -121,6 +211,233 @@ describe('MSA readers (aligned row = record, gaps preserved)', () => {
       { id: 'seq1', sequence: 'ACGTACGT' },
       { id: 'seq2', sequence: 'ACGTAACG' },
     ]);
+  });
+
+  describe('MATCHCHAR of NEXUS', () => {
+    const nexus = (format: string, matrix: string[]): string =>
+      [
+        '#NEXUS',
+        'BEGIN DATA;',
+        '  DIMENSIONS NTAX=3 NCHAR=8;',
+        `  ${format}`,
+        '  MATRIX',
+        ...matrix,
+        '  ;',
+        'END;',
+      ].join('\n');
+
+    it('stands for the residue of the first taxon in the same column, across interleaved blocks', () => {
+      const text = nexus('FORMAT DATATYPE=DNA GAP=- MATCHCHAR=. INTERLEAVE;', [
+        'first   ACG-',
+        'second  ..T.',
+        'third   T...',
+        '',
+        'first   TTGA',
+        'second  ...C',
+        'third   -...',
+      ]);
+      expect(parseNexus(text)).toEqual([
+        { id: 'first', sequence: 'ACG-TTGA' },
+        { id: 'second', sequence: 'ACT-TTGC' },
+        { id: 'third', sequence: 'TCG--TGA' },
+      ]);
+    });
+
+    it('is read whatever the case, the spacing and the quotes of the declaration', () => {
+      const matrix = ['first ACGT', 'second A**T'];
+      const expected = [
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'ACGT' },
+      ];
+      expect(parseNexus(nexus('format datatype=dna matchchar = * ;', matrix))).toEqual(expected);
+      expect(parseNexus(nexus("Format MatchChar='*' DataType=DNA;", matrix))).toEqual(expected);
+      expect(parseNexus(nexus('FORMAT\n    DATATYPE=DNA\n    MATCHCHAR="*";', matrix))).toEqual(expected);
+    });
+
+    it('is not assumed: without a declaration a dot stays a dot', () => {
+      const matrix = ['first ACGT', 'second A..T'];
+      const untouched = [
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'A..T' },
+      ];
+      expect(parseNexus(nexus('FORMAT DATATYPE=DNA GAP=- MISSING=?;', matrix))).toEqual(untouched);
+      expect(parseNexus('#NEXUS\nMATRIX\nfirst ACGT\nsecond A..T\n;\n')).toEqual(untouched);
+      // A comment is not a declaration.
+      expect(parseNexus(nexus('FORMAT DATATYPE=DNA [MATCHCHAR=.];', matrix))).toEqual(untouched);
+    });
+
+    it('is not declared by a comment, however the comment is nested or quoted', () => {
+      const matrix = ['first ACGT', 'second A..T'];
+      const untouched = [
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'A..T' },
+      ];
+      // The inner bracket does not end the comment: GAP=A is still inside it.
+      expect(parseNexus(nexus('FORMAT DATATYPE=DNA [old [note] GAP=A];', matrix))).toEqual(untouched);
+      // An apostrophe is not an opening quote unless the quote closes on its line.
+      expect(parseNexus(nexus("TITLE O'Brien set;\n  FORMAT DATATYPE=DNA [it's MATCHCHAR=.];", matrix))).toEqual(
+        untouched,
+      );
+      // A bracket inside a quoted taxon name is part of the name.
+      expect(parseNexus(nexus('FORMAT DATATYPE=DNA MATCHCHAR=.;', ["'t [1]' ACGT", 'second A..T [note]']))).toEqual([
+        { id: 't [1]', sequence: 'ACGT' },
+        { id: 'second', sequence: 'ACGT' },
+      ]);
+    });
+
+    it('copies a row written around a comment that runs over a line break', () => {
+      const text = nexus('FORMAT DATATYPE=DNA MATCHCHAR=.;', ['ref AC[note', 'continued]GT', 'other ....']);
+      expect(parseNexus(text)).toEqual([
+        { id: 'ref', sequence: 'ACGT' },
+        { id: 'other', sequence: 'ACGT' },
+      ]);
+    });
+
+    it('is copied past a comment that an apostrophe in a taxon name must not hide', () => {
+      const text = nexus('FORMAT DATATYPE=DNA MATCHCHAR=.;', ["O'Brien AC[it's old]GT", 'other ....']);
+      expect(parseNexus(text)).toEqual([
+        { id: "O'Brien", sequence: 'ACGT' },
+        { id: 'other', sequence: 'ACGT' },
+      ]);
+    });
+
+    it('is not declared by text inside a quoted title, semicolons or not', () => {
+      const format = "FORMAT DATATYPE=DNA;\n  TITLE 'run; FORMAT GAP=A MATCHCHAR=.; notes';";
+      expect(parseNexus(nexus(format, ['first ACGT', 'second A..T']))).toEqual([
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'A..T' },
+      ]);
+    });
+
+    it('copies from a first taxon whose quoted name holds a doubled quote', () => {
+      const text = nexus('FORMAT DATATYPE=DNA MATCHCHAR=.;', ["'O''Brien sample' AC", '"a ""b"" c" .G']);
+      expect(parseNexus(text)).toEqual([
+        { id: "O'Brien sample", sequence: 'AC' },
+        { id: 'a "b" c', sequence: 'AG' },
+      ]);
+    });
+
+    it('counts sites, not characters: a set of states in braces or parentheses is one site', () => {
+      const format = 'FORMAT DATATYPE=DNA MATCHCHAR=.;';
+      expect(parseNexus(nexus(format, ['first {AG}C', 'second T.', 'third .G']))).toEqual([
+        { id: 'first', sequence: '{AG}C' },
+        { id: 'second', sequence: 'TC' },
+        { id: 'third', sequence: '{AG}G' },
+      ]);
+      expect(parseNexus(nexus(format, ['first ACG', 'second (C T)..', 'third .{AC}.']))).toEqual([
+        { id: 'first', sequence: 'ACG' },
+        { id: 'second', sequence: '(CT)CG' },
+        { id: 'third', sequence: 'A{AC}G' },
+      ]);
+      // A brace that is never closed groups nothing.
+      expect(parseNexus(nexus(format, ['first AC{G', 'second ...T']))).toEqual([
+        { id: 'first', sequence: 'AC{G' },
+        { id: 'second', sequence: 'AC{T' },
+      ]);
+      // The members of a set are symbols too; its braces are not.
+      expect(parseNexus(nexus('FORMAT GAP=~ MISSING=. MATCHCHAR=*;', ['first {A~}.C', 'second *G{.T}']))).toEqual([
+        { id: 'first', sequence: '{A-}?C' },
+        { id: 'second', sequence: '{A-}G{?T}' },
+      ]);
+    });
+
+    it('is taken from the FORMAT command of the block the MATRIX is in, not from an earlier block', () => {
+      const file = (ownFormat: string[]): string =>
+        [
+          '#NEXUS',
+          'BEGIN CHARACTERS;',
+          '  FORMAT DATATYPE=STANDARD MATCHCHAR=1;',
+          'END;',
+          'BEGIN DATA;',
+          ...ownFormat,
+          '  MATRIX',
+          'first 0020',
+          'second 1.10',
+          '  ;',
+          'END;',
+        ].join('\n');
+      // No FORMAT of its own: the 1 of the other block is an ordinary state here.
+      expect(parseNexus(file([]))).toEqual([
+        { id: 'first', sequence: '0020' },
+        { id: 'second', sequence: '1.10' },
+      ]);
+      expect(parseNexus(file(['  FORMAT DATATYPE=STANDARD MATCHCHAR=.;']))).toEqual([
+        { id: 'first', sequence: '0020' },
+        { id: 'second', sequence: '1010' },
+      ]);
+    });
+
+    it('copies from the first taxon even when its row shares the line with MATRIX', () => {
+      const text = ['#NEXUS', 'BEGIN DATA;', 'FORMAT MATCHCHAR=.;', 'MATRIX ref AC', 'other GT', 'third ..;', 'END;'];
+      expect(parseNexus(text.join('\n'))).toEqual([
+        { id: 'ref', sequence: 'AC' },
+        { id: 'other', sequence: 'GT' },
+        { id: 'third', sequence: 'AC' },
+      ]);
+    });
+
+    it('is a letter in either case, unless the file respects case', () => {
+      const matrix = ['first 01', 'second xX'];
+      expect(parseNexus(nexus('FORMAT DATATYPE=STANDARD MATCHCHAR=X;', matrix))).toEqual([
+        { id: 'first', sequence: '01' },
+        { id: 'second', sequence: '01' },
+      ]);
+      expect(parseNexus(nexus('FORMAT DATATYPE=STANDARD RESPECTCASE MATCHCHAR=X;', matrix))).toEqual([
+        { id: 'first', sequence: '01' },
+        { id: 'second', sequence: 'x1' },
+      ]);
+    });
+
+    it('reads its options from the command, not from a quoted list of symbols', () => {
+      const format = 'FORMAT DATATYPE=STANDARD RESPECTCASE SYMBOLS="transpoSe gap=t" MATCHCHAR=.;';
+      expect(parseNexus(nexus(format, ['first tr', 'second ..']))).toEqual([
+        { id: 'first', sequence: 'tr' },
+        { id: 'second', sequence: 'tr' },
+      ]);
+    });
+
+    it('reads its options past a quoted list that wraps over a line', () => {
+      const format = 'FORMAT DATATYPE=STANDARD RESPECTCASE SYMBOLS="transpoSe\n" MATCHCHAR=.;';
+      expect(parseNexus(nexus(format, ['first tr', 'second ..']))).toEqual([
+        { id: 'first', sequence: 'tr' },
+        { id: 'second', sequence: 'tr' },
+      ]);
+    });
+
+    it('is read next to other quoted symbols', () => {
+      expect(parseNexus(nexus("FORMAT GAP='~' MATCHCHAR='.' MISSING='N';", ['first A~N', 'second ..C']))).toEqual([
+        { id: 'first', sequence: 'A-?' },
+        { id: 'second', sequence: 'A-C' },
+      ]);
+    });
+
+    it('is not resolved in a transposed matrix, whose first row is not a taxon', () => {
+      const matrix = ['site1 AC', 'site2 .G'];
+      expect(parseNexus(nexus('FORMAT DATATYPE=DNA TRANSPOSE MATCHCHAR=.;', matrix))).toEqual([
+        { id: 'site1', sequence: 'AC' },
+        { id: 'site2', sequence: '.G' },
+      ]);
+    });
+
+    it('writes the declared gap as - and the declared missing symbol as ?, the first taxon included', () => {
+      const matrix = ['first A~.T', 'second **C*'];
+      expect(parseNexus(nexus('FORMAT DATATYPE=DNA GAP=~ MISSING=. MATCHCHAR=*;', matrix))).toEqual([
+        { id: 'first', sequence: 'A-?T' },
+        { id: 'second', sequence: 'A-CT' },
+      ]);
+      expect(parseNexus(nexus('FORMAT DATATYPE=DNA GAP=. MISSING=?;', ['first ACGT', 'second A..T']))).toEqual([
+        { id: 'first', sequence: 'ACGT' },
+        { id: 'second', sequence: 'A--T' },
+      ]);
+    });
+
+    it('is left as written where the first taxon has nothing to copy', () => {
+      const text = nexus('FORMAT DATATYPE=DNA MATCHCHAR=.;', ['first AC.T', 'second ....GG.']);
+      expect(parseNexus(text)).toEqual([
+        { id: 'first', sequence: 'AC.T' },
+        { id: 'second', sequence: 'AC.TGG.' },
+      ]);
+    });
   });
 
   it('parseClustal skips a non-CLUSTAL program banner (MUSCLE) instead of making a bogus row', () => {
