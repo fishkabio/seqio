@@ -118,6 +118,8 @@ describe('detectFormat', () => {
 
   it('detects PIR (by the >XX; type code) and GFF3 (##gff-version), not as FASTA', () => {
     expect(detectFormat(fixtureBytes('records.pir'))).toBe('pir');
+    // D1 is the DNA code EMBOSS and Clustal write.
+    expect(detectFormat(ascii('>D1;seq\ntitle\nACGT*\n'))).toBe('pir');
     expect(detectFormat(fixtureBytes('annot.gff3'))).toBe('gff');
   });
 

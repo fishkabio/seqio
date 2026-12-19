@@ -12,7 +12,7 @@
  * always returns every row it can. Interleaved blocks are accumulated by name.
  */
 
-import { makeSeqRecord, SeqRecord } from '../seq-record';
+import { makeSeqRecord, Molecule, SeqRecord } from '../seq-record';
 import { decodeText, isBlank, stripWhitespace, toLines } from '../text';
 
 /** Accumulates aligned blocks by row name, preserving first-seen order (handles interleaving). */
@@ -200,7 +200,9 @@ export function parseNexus(input: string | Uint8Array): SeqRecord[] {
   for (const line of text.split(/\r\n|\r|\n/)) {
     if (inMatrix ? readRow(line) : readLine(line)) break;
   }
-  return applySymbolRoles(aln.toRecords(), nexusSymbolRoles(nexusContext(preamble.join('\n')).format), nexusSites);
+  const options = formatOptions(nexusContext(preamble.join('\n')).format);
+  const records = applySymbolRoles(aln.toRecords(), nexusSymbolRoles(options), nexusSites);
+  return declareMolecule(records, nexusMolecule(options));
 }
 
 /**
@@ -335,13 +337,44 @@ function nexusContext(preamble: string): { block: string; format: string } {
   return { block, format };
 }
 
-/** Reads the symbols a FORMAT command declares (see {@link nexusContext}). */
-function nexusSymbolRoles(format: string): SymbolRoles {
-  // A quoted list of values (SYMBOLS="...") is data, not options: nothing is to be read out of it.
-  // A quoted single character is a symbol and stays.
-  const options = format.replace(/(['"])((?:(?!\1)[\s\S])*)\1/g, (span: string, _quote: string, value: string) =>
+/**
+ * The options of a FORMAT command (see {@link nexusContext}). A quoted list of values (SYMBOLS="...")
+ * is data, not options: nothing is to be read out of it. A quoted single character is a symbol and
+ * stays.
+ */
+function formatOptions(format: string): string {
+  return format.replace(/(['"])((?:(?!\1)[\s\S])*)\1/g, (span: string, _quote: string, value: string) =>
     value.length === 1 ? span : ' ',
   );
+}
+
+/**
+ * The molecules a NEXUS `DATATYPE` or a MEGA `DataType` may name, by the value in lower case. Any other
+ * value — STANDARD (the NEXUS default), CONTINUOUS, MIXED, Distance — declares no molecule.
+ */
+const DATA_TYPE_MOLECULES: ReadonlyMap<string, Molecule> = new Map([
+  ['dna', 'dna'],
+  ['rna', 'rna'],
+  ['nucleotide', 'nucleotide'],
+  ['protein', 'protein'],
+]);
+
+/** The value of a data-type option: up to a blank, a `;`, or the `(` of `MIXED(…)`. */
+const DATA_TYPE_VALUE = '[^\\s;()]+';
+
+/** Reads the molecule the `DATATYPE` of a FORMAT command declares. */
+function nexusMolecule(options: string): Molecule | undefined {
+  const value = new RegExp(`\\bdatatype\\s*=\\s*(${DATA_TYPE_VALUE})`, 'i').exec(options)?.[1];
+  return value === undefined ? undefined : DATA_TYPE_MOLECULES.get(value.toLowerCase());
+}
+
+/** Gives every record the molecule its file declares, if it declares one. */
+function declareMolecule(records: SeqRecord[], molecule: Molecule | undefined): SeqRecord[] {
+  return molecule ? records.map(record => ({ ...record, molecule })) : records;
+}
+
+/** Reads the symbols a FORMAT command declares, from its {@link formatOptions}. */
+function nexusSymbolRoles(options: string): SymbolRoles {
   const symbolOf = (keyword: string): string | undefined => {
     const m = new RegExp(`\\b${keyword}\\s*=\\s*(?:'([^'])'|"([^"])"|([^\\s'"]))`, 'i').exec(options);
     return m ? (m[1] ?? m[2] ?? m[3]) : undefined;
@@ -483,13 +516,27 @@ function nestedCommentEnd(text: string, start: number): number {
   return -1;
 }
 
-/** Read a GCG/MSF (`.msf`) alignment (the sequence blocks after the header's `//`). */
+/**
+ * Read a GCG/MSF (`.msf`) alignment (the sequence blocks after the header's `//`).
+ *
+ * The molecule is the `Type:` of the summary line — the first line with `MSF:` and the length of the
+ * alignment (`… MSF: 120  Type: P  Check: …`): `P` protein, `N` nucleotide. A summary that does not
+ * say leaves it to the `!!AA_MULTIPLE_ALIGNMENT` or `!!NA_MULTIPLE_ALIGNMENT` banner; free text
+ * elsewhere in the header declares nothing.
+ */
 export function parseMsf(input: string | Uint8Array): SeqRecord[] {
   const aln = new Alignment();
   let inSeq = false;
+  // The part of the summary line after the length, once it is found.
+  let summary: string | undefined;
+  let banner: Molecule | undefined;
   for (const line of toLines(input)) {
     if (!inSeq) {
-      if (line.trimStart().startsWith('//')) inSeq = true; // '//' separates header from sequence
+      if (line.trimStart().startsWith('//'))
+        inSeq = true; // '//' separates header from sequence
+      else if (/^\s*!!AA_MULTIPLE_ALIGNMENT\b/i.test(line)) banner = 'protein';
+      else if (/^\s*!!NA_MULTIPLE_ALIGNMENT\b/i.test(line)) banner = 'nucleotide';
+      else summary ??= /\bMSF:\s*\d+(.*)$/.exec(line)?.[1];
       continue;
     }
     if (isBlank(line)) continue;
@@ -504,8 +551,14 @@ export function parseMsf(input: string | Uint8Array): SeqRecord[] {
     if (/\d/.test(residues)) continue;
     aln.add(m[1], residues);
   }
-  return aln.toRecords();
+  const type = summary === undefined ? undefined : /\bType:\s*([A-Za-z])\b/i.exec(summary)?.[1].toUpperCase();
+  return declareMolecule(aln.toRecords(), (type === undefined ? undefined : MSF_MOLECULES.get(type)) ?? banner);
 }
+
+const MSF_MOLECULES: ReadonlyMap<string, Molecule> = new Map([
+  ['P', 'protein'],
+  ['N', 'nucleotide'],
+]);
 
 /**
  * Read a MEGA (`.meg`) alignment / sequence set.
@@ -527,7 +580,7 @@ export function parseMega(input: string | Uint8Array): SeqRecord[] {
   const aln = new Alignment();
   let current: string | undefined;
   let command: string | undefined; // text of the `!…;` directive being read, which may wrap
-  let format: string | undefined;
+  const formats: string[] = [];
   // Both kinds of comment go first, in one scan: a bracket inside "…" is not a comment, nor is a
   // quote inside […], and a comment may sit in the middle of a row or run over several lines.
   // Line breaks inside a comment stay: a row is recognised by the `#` its line starts with.
@@ -539,7 +592,7 @@ export function parseMega(input: string | Uint8Array): SeqRecord[] {
       const end = rest.indexOf(';');
       command = `${command ?? ''} ${end < 0 ? rest : rest.slice(0, end)}`;
       if (end < 0) break; // the directive wraps onto later lines
-      if (/^\s*!\s*format\b/i.test(command)) format = command;
+      if (/^\s*!\s*format\b/i.test(command)) formats.push(command);
       command = undefined;
       rest = rest.slice(end + 1).trim();
     }
@@ -557,16 +610,34 @@ export function parseMega(input: string | Uint8Array): SeqRecord[] {
       aln.add(current, stripWhitespace(rest)); // wrapped residues for the current sequence
     }
   }
-  return applySymbolRoles(aln.toRecords(), megaSymbolRoles(format));
+  return declareMolecule(applySymbolRoles(aln.toRecords(), megaSymbolRoles(formats)), megaMolecule(formats));
 }
 
 /**
- * Reads the symbols a MEGA `!Format` command leaves in force. Without a declaration the identity
- * symbol is the customary `.` — unless the command gives the dot to gaps or to missing data.
+ * Reads what the `!Format` commands of a MEGA file set a keyword to. A file may split its format over
+ * several commands; a keyword set twice keeps the later value.
  */
-function megaSymbolRoles(format = ''): SymbolRoles {
-  const symbolOf = (keyword: string): string | undefined =>
-    new RegExp(`\\b(?:${keyword})\\s*=\\s*([^\\s;])`, 'i').exec(format)?.[1];
+function megaFormatValue(formats: readonly string[], keyword: string, value: string): string | undefined {
+  const pattern = new RegExp(`\\b(?:${keyword})\\s*=\\s*(${value})`, 'i');
+  for (let index = formats.length - 1; index >= 0; index--) {
+    const found = pattern.exec(formats[index])?.[1];
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/** Reads the molecule the `DataType` of the `!Format` commands declares. */
+function megaMolecule(formats: readonly string[]): Molecule | undefined {
+  const value = megaFormatValue(formats, 'datatype', DATA_TYPE_VALUE);
+  return value === undefined ? undefined : DATA_TYPE_MOLECULES.get(value.toLowerCase());
+}
+
+/**
+ * Reads the symbols the MEGA `!Format` commands leave in force. Without a declaration the identity
+ * symbol is the customary `.` — unless the commands give the dot to gaps or to missing data.
+ */
+function megaSymbolRoles(formats: readonly string[]): SymbolRoles {
+  const symbolOf = (keyword: string): string | undefined => megaFormatValue(formats, keyword, '[^\\s;]');
   const gap = symbolOf('indel');
   const missing = symbolOf('missing');
   const identity = symbolOf('identical|matchchar') ?? (gap === '.' || missing === '.' ? undefined : '.');
