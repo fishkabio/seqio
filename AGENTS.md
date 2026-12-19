@@ -66,7 +66,9 @@ place that sees the declaration — so it applies it: the identity symbol (NEXUS
 `Identical`, by default `.` in MEGA and nothing in NEXUS) becomes the state of the first row, a
 declared gap symbol becomes `-`, a declared missing-data symbol becomes `?`. Left in the row, a
 match dot, a gap dot and a missing-data dot are one character to every later reader. Symbols the
-file does not declare are kept as written.
+file does not declare are kept as written. What the file declares the residues to be
+(NEXUS `DATATYPE`, MSF `Type:`, MEGA `DataType=`, PIR's sequence type) is passed on as
+`SeqRecord.molecule` — only a declaration, never a guess from the letters.
 
 Alignment writers (`src/msa/msa-write.ts`: `formatClustal`, `formatPhylip`) never throw and write
 what reads back with the readers above: rows are padded to a rectangle, names are made one token,

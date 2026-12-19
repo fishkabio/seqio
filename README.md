@@ -119,6 +119,10 @@ with the line and column, carrying the trees read before the damage in
   `setAveragePeakSpacing()`, `ensureRawDataChannels()`
 - `formatFasta()`, `formatFastq()`, `formatQual()`, `hasUsableQuality()`
 - `formatClustal()`, `formatPhylip()`
+- `parsePir()` and the alignment readers (`parseClustal()`, `parseStockholm()`, `parsePhylip()`,
+  `parseNexus()`, `parseMsf()`, `parseMega()`) return `SeqRecord`s; `molecule` is what the file
+  declares the residues to be (PIR sequence type, NEXUS `DATATYPE`, MSF `Type:`, MEGA `DataType=`),
+  never a guess from the letters
 - `parseNewick()`, `formatNewick()`, `parseNexusTrees()`, `TreeParseError`
 
 The library uses `Uint8Array` and `DataView`, with no Node `Buffer` dependency.

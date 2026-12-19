@@ -170,7 +170,7 @@ function detectFromLine(raw: string): SeqFileFormat {
   if (/^@(HD|SQ|RG|PG|CO)\t/.test(line)) return 'sam';
   // PIR/NBRF headers are '>XX;id' with a specific two-letter type code — matched before the
   // bare '>' → FASTA rule so a PIR file isn't taken for FASTA.
-  if (/^>(P1|F1|DL|DC|RL|RC|N1|N3|XX);/i.test(line)) return 'pir';
+  if (/^>(P1|F1|D1|DL|DC|RL|RC|N1|N3|XX);/i.test(line)) return 'pir';
   switch (line.charCodeAt(0)) {
     case 0x3e: // '>'
     case 0x3b: // ';' — legacy Pearson FASTA comment line
