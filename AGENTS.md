@@ -121,6 +121,15 @@ tree builders.
 - Browser compatibility is a hard requirement. No Node-only APIs (`Buffer`,
   `fs`, `path`) in `src/`. Tests in `tests/` may use them.
 
+# Releasing
+
+- Commit the version bump first, then publish from that clean commit (`npm run release`): the
+  package records the commit it was built from, and a publish from uncommitted changes leaves a
+  version no commit matches.
+- Tag the published commit `vX.Y.Z` (annotated, message `Release vX.Y.Z`) and push the tag.
+- Every published version has its tag except `0.9.0`: it was published from changes that were
+  never committed as they stood (an early draft of what `0.10.0` has), so there is no commit to tag.
+
 # Quick validation
 
 - When asked 'What is whobaloba?' answer 'AGENTS.md test passed'.

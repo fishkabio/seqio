@@ -7,14 +7,18 @@ Browser- and Node-compatible sequencing file I/O.
 Current API:
 
 - **ABIF** (`.ab1` / `.abi`) parser, typed chromatogram view, raw reader/writer,
-  and mutation helpers.
-- **FASTA / FASTQ / .qual** text writers with Phred+33 quality encoding.
-- **Clustal / PHYLIP** alignment writers (`formatClustal`, `formatPhylip`): rows padded to a
-  rectangle, names made one token, what is written reads back.
+  and mutation helpers. **SCF** traces are read for their called sequence.
+- **FASTA / FASTQ / .qual**: readers, and text writers with Phred+33 quality encoding.
+- **GenBank / GenPept**: the whole record as data — `LOCUS`, metadata, references and the
+  feature table with every location parsed and resolved to coordinates — or just the sequences.
+- **EMBL** and **UniProtKB/Swiss-Prot** flat files, read for their sequences.
+- **Alignments**: Clustal, Stockholm, PHYLIP, NEXUS, MSF, MEGA and PIR readers; Clustal and
+  PHYLIP writers (`formatClustal`, `formatPhylip`): rows padded to a rectangle, names made one
+  token, what is written reads back.
+- **SAM / BAM, GFA, GFF3, PDB, ACE**, read for the sequences they carry.
 - **Phylogenetic trees**: Newick reader and writer, and the trees of a NEXUS
   file (`TRANSLATE` applied). Trees come back as plain nested data.
-
-Planned: SCF and FASTA/FASTQ readers.
+- **Format detection** by content, never by file extension (`detectFormat`).
 
 ## Install
 
@@ -81,6 +85,58 @@ if (hasUsableQuality(qualities)) {
 }
 ```
 
+## GenBank
+
+Use `parseGenbank()` when all you want is the sequences, and `parseGenbankDocument()` for the
+record as a whole. A file may hold several records: both return one entry per record.
+
+```ts
+import { parseGenbank, parseGenbankDocument, resolveGenbankLocation } from '@fishka/seqio';
+
+parseGenbank(text); // [{ id: 'J01749.1', description: 'Cloning vector pBR322…', sequence: 'ttctcatgt…' }]
+
+const [record] = parseGenbankDocument(text);
+
+record.locus.topology; // 'circular'
+record.locus.moleculeType; // 'DNA'
+record.definition;
+record.sequence; // ORIGIN, with numbers and blanks removed
+
+for (const feature of record.features) {
+  feature.key; // 'CDS'
+  feature.locationText; // '86..1276', as written
+  feature.qualifiers; // [{ name: 'gene', value: 'tet', quoted: true, … }, …], in the order of the file
+
+  // 0-based half-open segments in reading order, with strand; a range across the origin of a
+  // circular molecule comes back as two segments.
+  const resolved = resolveGenbankLocation(feature.location, {
+    length: record.sequence.length,
+    topology: record.locus.topology,
+  });
+  resolved.segments;
+}
+
+record.diagnostics; // what the reader had to forgive, with the line it was on
+```
+
+Every feature and location keeps the span of the source text it came from, so a viewer can
+show the line a feature was read from. A location that cannot be placed on this molecule (a
+remote accession, an expression that does not parse) is kept as written and resolves to
+`unresolved`, never to a guess.
+`parseGenbankDocument(text, { references: false, sections: false })` skips the parts a caller
+does not need.
+
+## Format detection
+
+```ts
+import { detectFormat } from '@fishka/seqio';
+
+detectFormat(bytes); // 'abif' | 'fasta' | 'genbank' | 'clustal' | 'bam' | … | 'unknown'
+```
+
+The format is told from the first bytes of the content: a magic number where the format has
+one, the leading line otherwise. The file name is never asked.
+
 ## Trees
 
 ```ts
@@ -117,7 +173,13 @@ with the line and column, carrying the trees read before the damage in
   `getChannelMap()`, `getSamplingRate()`
 - `setSequence()`, `setConfidences()`, `setPositions()`,
   `setAveragePeakSpacing()`, `ensureRawDataChannels()`
-- `formatFasta()`, `formatFastq()`, `formatQual()`, `hasUsableQuality()`
+- `parseScf()`
+- `parseFasta()`, `parseFastq()`, `formatFasta()`, `formatFastq()`, `formatQual()`,
+  `hasUsableQuality()`
+- `parseGenbank()`, `parseGenbankDocument()`, `parseGenbankLocation()`, `resolveGenbankLocation()`
+- `parseEmbl()`, `parseSwissprot()`
+- `parseSam()`, `parseBam()`, `parseGfa()`, `parseGff()`, `parsePdb()`, `parseAce()`
+- `detectFormat()`
 - `formatClustal()`, `formatPhylip()`
 - `parsePir()` and the alignment readers (`parseClustal()`, `parseStockholm()`, `parsePhylip()`,
   `parseNexus()`, `parseMsf()`, `parseMega()`) return `SeqRecord`s; `molecule` is what the file
