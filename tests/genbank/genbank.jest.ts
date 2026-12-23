@@ -16,6 +16,16 @@ describe('parseGenbank', () => {
     ]);
   });
 
+  it('declares a GenPept record a protein, and the GenBank record after it nothing', () => {
+    const text =
+      'LOCUS       LINKER   5 aa            linear   SYN 01-JAN-2020\nORIGIN\n        1 ggggs\n//\n' +
+      'LOCUS       aa   4 bp    DNA     linear   SYN 01-JAN-2020\nORIGIN\n        1 acgt\n//\n';
+    expect(parseGenbank(text)).toEqual([
+      { id: 'LINKER', sequence: 'ggggs', molecule: 'protein' },
+      { id: 'aa', sequence: 'acgt' },
+    ]);
+  });
+
   it('falls back to ACCESSION, then LOCUS name, when VERSION is absent', () => {
     expect(parseGenbank('LOCUS       XY   4 bp\nACCESSION   ACC9\nORIGIN\n        1 acgt\n//\n')).toEqual([
       { id: 'ACC9', sequence: 'acgt' },

@@ -22,8 +22,9 @@ export interface SeqRecord {
   sequence: string;
   /**
    * The molecule the file declares the sequence to be (PIR's sequence type, NEXUS `DATATYPE`, MSF
-   * `Type:`, MEGA `DataType=`). Only a declaration is reported, never a guess from the residues:
-   * absent when the file says nothing, or says something that is none of these.
+   * `Type:`, MEGA `DataType=`, a GenPept LOCUS in `aa`, any Swiss-Prot record). Only a declaration is
+   * reported, never a guess from the residues: absent when the file says nothing, or says something
+   * that is none of these.
    */
   molecule?: Molecule;
 }
