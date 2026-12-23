@@ -184,7 +184,8 @@ with the line and column, carrying the trees read before the damage in
 - `parsePir()` and the alignment readers (`parseClustal()`, `parseStockholm()`, `parsePhylip()`,
   `parseNexus()`, `parseMsf()`, `parseMega()`) return `SeqRecord`s; `molecule` is what the file
   declares the residues to be (PIR sequence type, NEXUS `DATATYPE`, MSF `Type:`, MEGA `DataType=`),
-  never a guess from the letters
+  never a guess from the letters. `parseGenbank()` sets it to `protein` for a GenPept record (a LOCUS
+  in `aa`), and `parseSwissprot()` for every record
 - `parseNewick()`, `formatNewick()`, `parseNexusTrees()`, `TreeParseError`
 
 The library uses `Uint8Array` and `DataView`, with no Node `Buffer` dependency.

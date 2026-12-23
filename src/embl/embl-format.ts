@@ -45,7 +45,14 @@ function parseEmblStyle(input: string | Uint8Array, policy: IdPolicy): SeqRecord
 
   const flush = (): void => {
     if (!started) return;
-    records.push(makeSeqRecord(chooseId(policy, idLine, ac), de.join(' ').trim(), stripWhitespace(seq.join(''))));
+    records.push(
+      makeSeqRecord(
+        chooseId(policy, idLine, ac),
+        de.join(' ').trim(),
+        stripWhitespace(seq.join('')),
+        policy === 'swissprot' ? 'protein' : undefined, // UniProtKB holds proteins only
+      ),
+    );
     started = false;
     idLine = '';
     ac = '';

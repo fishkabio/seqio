@@ -33,14 +33,19 @@ describe('parseEmbl', () => {
 describe('parseSwissprot', () => {
   it('reads the two-record fixture: primary AC id, DE description, protein sequence', () => {
     expect(parseSwissprot(fixture('records.sp'))).toEqual([
-      { id: 'P12345', description: 'RecName: Full=Test protein;', sequence: 'MKVLATTHGHIKLPQRSTVW' },
-      { id: 'Q99999', description: 'RecName: Full=Other protein;', sequence: 'ACDEFGHIKL' },
+      {
+        id: 'P12345',
+        description: 'RecName: Full=Test protein;',
+        sequence: 'MKVLATTHGHIKLPQRSTVW',
+        molecule: 'protein',
+      },
+      { id: 'Q99999', description: 'RecName: Full=Other protein;', sequence: 'ACDEFGHIKL', molecule: 'protein' },
     ]);
   });
 
   it('falls back to the entry name when AC is absent', () => {
     expect(parseSwissprot('ID   NAMEONLY   Reviewed;   3 AA.\nSQ   SEQUENCE 3 AA;\n     ACD\n//\n')).toEqual([
-      { id: 'NAMEONLY', sequence: 'ACD' },
+      { id: 'NAMEONLY', sequence: 'ACD', molecule: 'protein' },
     ]);
   });
 });

@@ -96,12 +96,18 @@ function parseSequences(input: string | Uint8Array): SeqRecord[] {
   let version = '';
   let definition: string[] = [];
   let sequence: string[] = [];
+  let isProtein = false;
   let mode: 'header' | 'definition' | 'origin' = 'header';
 
   const flush = (): void => {
     if (!started) return;
     records.push(
-      makeSeqRecord(version || accession || locus, definition.join(' ').trim(), stripWhitespace(sequence.join(''))),
+      makeSeqRecord(
+        version || accession || locus,
+        definition.join(' ').trim(),
+        stripWhitespace(sequence.join('')),
+        isProtein ? 'protein' : undefined,
+      ),
     );
     started = false;
     locus = '';
@@ -109,6 +115,7 @@ function parseSequences(input: string | Uint8Array): SeqRecord[] {
     version = '';
     definition = [];
     sequence = [];
+    isProtein = false;
     mode = 'header';
   };
 
@@ -134,8 +141,10 @@ function parseSequences(input: string | Uint8Array): SeqRecord[] {
     if (key === 'LOCUS' && started) flush();
     started = true;
     mode = 'header';
-    if (key === 'LOCUS') locus = firstToken(value);
-    else if (key === 'ACCESSION') accession = firstToken(value);
+    if (key === 'LOCUS') {
+      locus = firstToken(value);
+      isProtein = /^\S+\s+\d+\s+aa\b/i.test(value); // GenPept counts residues, GenBank bases ("bp")
+    } else if (key === 'ACCESSION') accession = firstToken(value);
     else if (key === 'VERSION') version = firstToken(value);
     else if (key === 'DEFINITION') {
       definition = [value];
