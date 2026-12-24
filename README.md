@@ -19,6 +19,8 @@ Current API:
 - **Phylogenetic trees**: Newick reader and writer, and the trees of a NEXUS
   file (`TRANSLATE` applied). Trees come back as plain nested data.
 - **Format detection** by content, never by file extension (`detectFormat`).
+- **Gzip**: `gunzip` unpacks a `.gz`, a BAM or a `bgzip` file — every member of it, checksums
+  verified. The parsers take unpacked bytes, so call it first.
 
 ## Install
 
@@ -180,6 +182,7 @@ with the line and column, carrying the trees read before the damage in
 - `parseEmbl()`, `parseSwissprot()`
 - `parseSam()`, `parseBam()`, `parseGfa()`, `parseGff()`, `parsePdb()`, `parseAce()`
 - `detectFormat()`
+- `isGzip()`, `gunzip()` (throws `GzipError` for a damaged file), `gunzipHead()` for the first bytes only
 - `formatClustal()`, `formatPhylip()`
 - `parsePir()` and the alignment readers (`parseClustal()`, `parseStockholm()`, `parsePhylip()`,
   `parseNexus()`, `parseMsf()`, `parseMega()`) return `SeqRecord`s; `molecule` is what the file

@@ -13,6 +13,7 @@ CJS builds with type declarations.
 ├── src/abif/           ABIF reader/writer + typed view + high-level parser
 ├── src/fastx/          FASTA / FASTQ / .qual reader + text writers (Phred+33)
 ├── src/tree/           Phylogenetic trees: Newick reader/writer, NEXUS TREES reader
+├── src/gzip/           Gzip/BGZF unpacking: all members, checksums verified, no dependency
 ├── src/detect.ts       Content-based file-format detection (detectFormat)
 ├── tests/              Jest unit tests + .ab1 fixtures
 ├── dist/               Build output (ESM + CJS), generated, gitignored
