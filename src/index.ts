@@ -6,6 +6,7 @@ export * from './fastx';
 export * from './genbank';
 export * from './gfa';
 export * from './gff';
+export * from './gzip';
 export * from './msa';
 export * from './pdb';
 export * from './pir';

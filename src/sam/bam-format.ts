@@ -3,8 +3,7 @@
  *
  * BAM is the binary twin of SAM. On disk it is BGZF-compressed (a gzip stream of concatenated
  * blocks); this reader expects the INFLATED bytes — starting with the "BAM\1" magic. The caller
- * peels the gzip/BGZF wrapper first (a gzip decompressor decodes BGZF's concatenated members), so
- * this stays a synchronous, dependency-free binary parser.
+ * peels the wrapper first with `gunzip`, which reads all of BGZF's members.
  *
  * Semantics mirror the SAM reader exactly (see {@link parseSam}): one sequence per read (secondary
  * 0x100 / supplementary 0x800 skipped), reverse-strand sequence stored verbatim (reference-forward),
