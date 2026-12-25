@@ -15,11 +15,11 @@ CJS builds with type declarations.
 ├── src/tree/           Phylogenetic trees: Newick reader/writer, NEXUS TREES reader
 ├── src/gzip/           Gzip/BGZF unpacking: all members, checksums verified, no dependency
 ├── src/detect.ts       Content-based file-format detection (detectFormat)
-├── tests/              Jest unit tests + .ab1 fixtures
+├── tests/              Vitest unit tests + .ab1 fixtures
 ├── dist/               Build output (ESM + CJS), generated, gitignored
 ├── index.ts            Root re-export of src/
 ├── tsconfig.json       Shared base + tsconfig.{esm,cjs}.json for dual build
-└── jest.config.js
+└── vitest.config.mts
 ```
 
 Layered design (convention for every binary format — ABIF today, SCF later):
@@ -79,7 +79,7 @@ tree builders.
 # Development tips
 
 - `npm run build` — dual ESM + CJS build into `dist/`.
-- `npm run test` — full Jest suite.
+- `npm run test` — full Vitest suite.
 - `npm run lint`, `npm run format` — eslint + prettier.
 - `npm run typecheck` — `tsc --noEmit`.
 - Never commit or push code unless explicitly asked.
