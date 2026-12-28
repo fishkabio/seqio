@@ -30,3 +30,11 @@ export function locusHint(rname: string | undefined, pos: number, flag: number):
   if (flag & FLAG_UNMAPPED || !rname || rname === '*') return 'unmapped';
   return `${rname}:${pos} (${flag & FLAG_REVERSE ? '-' : '+'})`;
 }
+
+/** The bits of FLAG that say what a record is. */
+export const SAM_FLAGS = {
+  unmapped: FLAG_UNMAPPED,
+  reverse: FLAG_REVERSE,
+  secondary: FLAG_SECONDARY,
+  supplementary: FLAG_SUPPLEMENTARY,
+} as const;

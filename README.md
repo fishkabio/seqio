@@ -16,7 +16,9 @@ Current API:
 - **Alignments**: Clustal, Stockholm, PHYLIP, NEXUS, MSF, MEGA and PIR readers; Clustal and
   PHYLIP writers (`formatClustal`, `formatPhylip`): rows padded to a rectangle, names made one
   token, what is written reads back.
-- **SAM / BAM, GFA, GFF3, PDB, ACE**, read for the sequences they carry.
+- **SAM / BAM**: the sequences, or the whole alignments with the place, CIGAR and
+  qualities of every read.
+- **GFA, GFF3, PDB, ACE**, read for the sequences they carry.
 - **Phylogenetic trees**: Newick reader and writer, and the trees of a NEXUS
   file (`TRANSLATE` applied). Trees come back as plain nested data.
 - **Format detection** by content, never by file extension (`detectFormat`).
@@ -183,6 +185,7 @@ with the line and column, carrying the trees read before the damage in
   `hasUsableQuality()`
 - `parseGenbank()`, `parseGenbankDocument()`, `parseGenbankLocation()`, `resolveGenbankLocation()`
 - `parseEmbl()`, `parseEmblDocument()`, `parseSwissprot()`
+- `parseSamAlignments()`, `parseBamAlignments()`, `SAM_FLAGS`
 - `parseSam()`, `parseBam()`, `parseGfa()`, `parseGff()`, `parsePdb()`, `parseAce()`
 - `detectFormat()`
 - `isGzip()`, `gunzip()` (throws `GzipError` for a damaged file), `gunzipHead()` for the first bytes only
