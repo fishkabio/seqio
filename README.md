@@ -11,7 +11,8 @@ Current API:
 - **FASTA / FASTQ / .qual**: readers, and text writers with Phred+33 quality encoding.
 - **GenBank / GenPept**: the whole record as data — `LOCUS`, metadata, references and the
   feature table with every location parsed and resolved to coordinates — or just the sequences.
-- **EMBL** and **UniProtKB/Swiss-Prot** flat files, read for their sequences.
+- **EMBL** flat files: the sequences, and the feature table in the same shape as GenBank's.
+- **UniProtKB/Swiss-Prot** flat files, read for their sequences.
 - **Alignments**: Clustal, Stockholm, PHYLIP, NEXUS, MSF, MEGA and PIR readers; Clustal and
   PHYLIP writers (`formatClustal`, `formatPhylip`): rows padded to a rectangle, names made one
   token, what is written reads back.
@@ -179,7 +180,7 @@ with the line and column, carrying the trees read before the damage in
 - `parseFasta()`, `parseFastq()`, `formatFasta()`, `formatFastq()`, `formatQual()`,
   `hasUsableQuality()`
 - `parseGenbank()`, `parseGenbankDocument()`, `parseGenbankLocation()`, `resolveGenbankLocation()`
-- `parseEmbl()`, `parseSwissprot()`
+- `parseEmbl()`, `parseEmblDocument()`, `parseSwissprot()`
 - `parseSam()`, `parseBam()`, `parseGfa()`, `parseGff()`, `parsePdb()`, `parseAce()`
 - `detectFormat()`
 - `isGzip()`, `gunzip()` (throws `GzipError` for a damaged file), `gunzipHead()` for the first bytes only
