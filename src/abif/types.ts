@@ -204,7 +204,7 @@ export interface AbifMetadata {
   /**
    * Value of the RevC1 flag: whether the file declares its sequence already
    * reverse-complemented. undefined when the tag is absent. Reported as-is — the
-   * consumer decides what to do with it.
+   * consumer decides what to do with it: `unreverseAbif` lays the file back.
    */
   reverseComplemented?: boolean;
   comments: string[];
@@ -230,7 +230,10 @@ export interface AbifChromatogramBundle {
   baseOrder: string;
   /** All DATA tags by tagNumber → trace (dye traces AND telemetry). */
   dataChannels: Record<number, number[]>;
-  /** DATA1..4 mapped to A/C/G/T by FWO_. */
+  /**
+   * DATA1..4 mapped to A/C/G/T by FWO_, or by its complement in a file saved as its reverse complement:
+   * only the processed channels are turned there, so the two blocks run in opposite directions.
+   */
   data1To4: ChannelSignals;
   /** DATA9..12 mapped to A/C/G/T by FWO_; empty when the file has no 9..12 block. */
   data9To12: ChannelSignals;

@@ -11,7 +11,7 @@
  */
 
 import { readAbif } from './abif-format';
-import { asDataView, decodeAbifText, subview } from './bytes';
+import { asDataView, complementBases, decodeAbifText, subview } from './bytes';
 import {
   AbifBaseCalls,
   AbifBaseCallVariant,
@@ -23,7 +23,7 @@ import {
   ChannelSignals,
   ParsedAbif,
 } from './types';
-import { getFwo, isFwoPermutation } from './view';
+import { getFwo, getReverseComplemented, isFwoPermutation } from './view';
 
 const TYPE_NAMES: Record<number, string> = {
   1: 'byte',
@@ -224,8 +224,11 @@ export function parseAbif(input: ArrayBuffer | Uint8Array, fileName = ''): Parse
 
   // FWO_ → base order. Fall back to GATC unless FWO_ is a real permutation of A/C/G/T
   // (a degenerate value like "AAAA" is regex-valid but would collapse channels).
+  const turned = getReverseComplemented(file);
   let baseOrder = getFwo(file);
-  if (!isFwoPermutation(baseOrder)) baseOrder = 'GATC';
+  if (!isFwoPermutation(baseOrder)) baseOrder = turned ? 'CTAG' : 'GATC';
+  // In a file saved as its reverse complement FWO_ speaks of the turned DATA9..12, not of the raw channels.
+  const rawOrder = turned ? complementBases(baseOrder) : baseOrder;
 
   const dataChannels: Record<number, number[]> = {};
   const data1To4: ChannelSignals = { A: [], C: [], G: [], T: [] };
@@ -235,7 +238,7 @@ export function parseAbif(input: ArrayBuffer | Uint8Array, fileName = ''): Parse
   const pcon: Record<number, number[]> = {};
   const ploc: Record<number, number[]> = {};
 
-  const channelKey = (i: number): keyof ChannelSignals => baseOrder[i] as keyof ChannelSignals;
+  const channelKey = (order: string, i: number): keyof ChannelSignals => order[i] as keyof ChannelSignals;
 
   for (let idx = 0; idx < file.entries.length; idx++) {
     const e = file.entries[idx];
@@ -246,8 +249,8 @@ export function parseAbif(input: ArrayBuffer | Uint8Array, fileName = ''): Parse
       const nums = asNumbers(decoded);
       if (nums) {
         dataChannels[e.tagNumber] = nums;
-        if (e.tagNumber >= 1 && e.tagNumber <= 4) data1To4[channelKey(e.tagNumber - 1)] = nums;
-        else if (e.tagNumber >= 9 && e.tagNumber <= 12) data9To12[channelKey(e.tagNumber - 9)] = nums;
+        if (e.tagNumber >= 1 && e.tagNumber <= 4) data1To4[channelKey(rawOrder, e.tagNumber - 1)] = nums;
+        else if (e.tagNumber >= 9 && e.tagNumber <= 12) data9To12[channelKey(baseOrder, e.tagNumber - 9)] = nums;
       }
     } else if (e.tagName === 'PBAS' && decoded.kind === 'string') {
       pbas[e.tagNumber] = decoded.value;

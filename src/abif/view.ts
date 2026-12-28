@@ -6,7 +6,7 @@
  */
 
 import { findEntry } from './abif-format';
-import { asciiString, asDataView } from './bytes';
+import { asciiString, asDataView, complementBases } from './bytes';
 import { AbifDataChannelRole, AbifFile } from './types';
 
 /** Get DATA<n> as a signed-int16 array, or undefined. */
@@ -33,7 +33,7 @@ export function getDataChannel(file: AbifFile, n: number): Int16Array | undefine
  */
 export function getFwo(file: AbifFile): string {
   const e = findEntry(file, 'FWO_', 1);
-  if (!e) return 'GATC';
+  if (!e) return getReverseComplemented(file) ? 'CTAG' : 'GATC';
   // Read only the declared elements — payload may carry trailing padding beyond elementCount.
   return asciiString(e.payload.subarray(0, e.elementCount));
 }
@@ -93,15 +93,25 @@ export function getReverseComplemented(file: AbifFile): boolean | undefined {
 }
 
 /**
+ * Dye order of DATA1..4, 4 ASCII chars. The same as {@link getFwo}, except in a file saved as its
+ * reverse complement (RevC1): there FWO_ names the complement of every dye, which is right for the
+ * turned DATA9..12 and PBAS, while DATA1..4 stay as the instrument recorded them.
+ */
+export function getRawFwo(file: AbifFile): string {
+  const fwo = getFwo(file);
+  return getReverseComplemented(file) ? complementBases(fwo) : fwo;
+}
+
+/**
  * Map from base letter ("A"|"C"|"G"|"T") to the DATA1..4 tag number that holds
  * its channel, using the dye order declared by FWO_. If FWO_="GATC" then
  * G→1, A→2, T→3, C→4.
  *
- * This follows the file's own FWO_ declaration for the DATA1..4 block; it makes
- * no claim about whether that block is raw or processed.
+ * In a file saved as its reverse complement the letters are those of the recorded strand, see
+ * {@link getRawFwo}: the map is not the one of DATA9..12 there. `unreverseAbif` brings the two together.
  */
 export function getChannelMap(file: AbifFile): Record<'A' | 'C' | 'G' | 'T', number> {
-  const fwo = getFwo(file);
+  const fwo = getRawFwo(file);
   if (!isFwoPermutation(fwo)) {
     throw new Error(`FWO_ is not a permutation of A/C/G/T: "${fwo}"`);
   }
@@ -130,12 +140,22 @@ export function getSequenceForVersion(file: AbifFile, version: number): string |
   return asciiString(e.payload.subarray(0, e.elementCount)).replace(/\0+$/g, '');
 }
 
+/** Every PBAS tag number present, ascending (1 = edited, 2 = called, other = vendor). */
+export function getBasecallVersions(file: AbifFile): number[] {
+  const versions = new Set<number>();
+  for (const e of file.entries) {
+    if (e.tagName === 'PBAS') versions.add(e.tagNumber);
+  }
+  return Array.from(versions).sort((a, b) => a - b);
+}
+
 /**
  * Get per-base Phred-like quality scores (0..255 byte values, typically 0..60
  * for Sanger). Prefers PCON2 over PCON1.
  *
  * PCON is declared in the ABIF spec as elementType=2 (char) but the byte
- * values ARE the Q-scores — we read raw bytes regardless of declared type.
+ * values ARE the Q-scores — we read raw bytes regardless of declared type,
+ * and shorts when an element takes two bytes.
  */
 export function getConfidences(file: AbifFile): number[] | undefined {
   return getConfidencesForVersion(file, 2) ?? getConfidencesForVersion(file, 1);
@@ -148,8 +168,9 @@ export function getConfidences(file: AbifFile): number[] | undefined {
 export function getConfidencesForVersion(file: AbifFile, version: number): number[] | undefined {
   const e = findEntry(file, 'PCON', version);
   if (!e) return undefined;
+  const view = asDataView(e.payload);
   const out: number[] = new Array(e.elementCount);
-  for (let i = 0; i < e.elementCount; i++) out[i] = e.payload[i];
+  for (let i = 0; i < e.elementCount; i++) out[i] = e.elementSize === 2 ? view.getInt16(i * 2, false) : e.payload[i];
   return out;
 }
 
