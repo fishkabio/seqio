@@ -23,6 +23,7 @@
 
 import { makeSeqRecord, SeqRecord } from '../seq-record';
 import { toLines } from '../text';
+import { SamAlignment, SamAlignments, SamReference } from './alignments';
 import { isSecondaryOrSupplementary, locusHint, mateId } from './common';
 
 export function parseSam(input: string | Uint8Array): SeqRecord[] {
@@ -38,6 +39,44 @@ export function parseSam(input: string | Uint8Array): SeqRecord[] {
     records.push(makeSeqRecord(mateId(f[0], flag), locusHint(f[2], int(f[3]), flag), seq));
   }
   return records;
+}
+
+/** Reads a SAM with the placement of every read. Lines with fewer than 11 fields are left out. */
+export function parseSamAlignments(input: string | Uint8Array): SamAlignments {
+  const references: SamReference[] = [];
+  const records: SamAlignment[] = [];
+  for (const line of toLines(input)) {
+    if (line.length === 0) continue;
+    const f = line.split('\t');
+    if (line.charCodeAt(0) === 0x40) {
+      if (f[0] !== '@SQ') continue;
+      const name = f.find(field => field.startsWith('SN:'))?.slice(3);
+      if (name) references.push({ name, length: int(f.find(field => field.startsWith('LN:'))?.slice(3) ?? '') });
+      continue;
+    }
+    if (f.length < 11) continue;
+    const flag = int(f[1]);
+    const sequence = f[9] === '*' ? '' : f[9];
+    const record: SamAlignment = {
+      name: mateId(f[0], flag),
+      flag,
+      referenceName: f[2] === '*' ? null : f[2],
+      start: int(f[3]) - 1,
+      cigar: f[5],
+      sequence,
+    };
+    const qualities = phred33(f[10], sequence.length);
+    records.push(qualities ? { ...record, qualities } : record);
+  }
+  return { references, records };
+}
+
+/** QUAL is Phred+33, or '*' when it was not kept. One base of Q9 is written '*' too, and is read as not kept. */
+function phred33(text: string, length: number): number[] | undefined {
+  if (length === 0 || text === '*' || text.length !== length) return undefined;
+  const scores = new Array<number>(length);
+  for (let i = 0; i < length; i++) scores[i] = text.charCodeAt(i) - 33;
+  return scores;
 }
 
 function int(s: string): number {
