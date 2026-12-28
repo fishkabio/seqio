@@ -173,7 +173,9 @@ with the line and column, carrying the trees read before the damage in
 - `readAbif(bytes)`, `writeAbif(file)`, `findEntry()`, `findEntries()`,
   `upsertEntry()`
 - `getSequence()`, `getConfidences()`, `getPositions()`, `getDataChannel()`,
-  `getChannelMap()`, `getSamplingRate()`
+  `getChannelMap()`, `getSamplingRate()`, `getReverseComplemented()`
+- `cropAbif()`, `unreverseAbif()` — a part of a read; a read saved as its reverse complement laid back the way it
+  was recorded
 - `setSequence()`, `setConfidences()`, `setPositions()`,
   `setAveragePeakSpacing()`, `ensureRawDataChannels()`
 - `parseScf()`

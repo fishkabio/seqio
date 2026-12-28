@@ -46,6 +46,27 @@ export function encodeAbifText(s: string): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
+/** Encodes values as big-endian uint16, clamped to its range: the way PLOC is stored. */
+export function encodeUnsignedShorts(values: readonly number[]): Uint8Array {
+  const buf = new Uint8Array(values.length * 2);
+  const view = asDataView(buf);
+  for (let i = 0; i < values.length; i++) {
+    view.setUint16(i * 2, Math.max(0, Math.min(0xffff, values[i])), false);
+  }
+  return buf;
+}
+
+const BASES = 'ACGTURYSWKMBVDHNacgturyswkmbvdhn';
+const COMPLEMENTS = 'TGCAAYRSWMKVBHDNtgcaayrswmkvbhdn';
+
+/** Complements every base, IUPAC codes included, in place of the original; other characters are kept. */
+export function complementBases(bases: string): string {
+  return Array.from(bases, base => {
+    const index = BASES.indexOf(base);
+    return index < 0 ? base : COMPLEMENTS[index];
+  }).join('');
+}
+
 /** Returns a DataView over the given bytes, regardless of input shape. */
 export function asDataView(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

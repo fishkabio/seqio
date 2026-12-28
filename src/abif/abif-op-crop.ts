@@ -19,7 +19,8 @@
  * Everything else (metadata, FWO_, SPAC, ...) is carried over untouched — this is a
  * structural crop, not a re-derivation of run metadata for the new region.
  *
- * Reverse-complement is out of scope here; this function has no RC option.
+ * Reverse-complement is out of scope here; this function has no RC option. To undo one see
+ * abif-op-unreverse.ts.
  *
  * Returns a new, independently mutable AbifFile — the input is not mutated, and
  * neither is the output if the input is later touched. Untouched entries are
@@ -30,9 +31,15 @@
  */
 
 import { findEntry } from './abif-format';
-import { asciiBytes, asDataView } from './bytes';
+import { asciiBytes, encodeUnsignedShorts } from './bytes';
 import { AbifEntry, AbifFile } from './types';
-import { getConfidencesForVersion, getPositionsForVersion, getSequenceForVersion, hasData9To12Block } from './view';
+import {
+  getBasecallVersions,
+  getConfidencesForVersion,
+  getPositionsForVersion,
+  getSequenceForVersion,
+  hasData9To12Block,
+} from './view';
 
 export interface CropAbifRange {
   /** Inclusive start sample index into DATA9..12. */
@@ -90,7 +97,7 @@ export function cropAbif(file: AbifFile, range: CropAbifRange, options: CropAbif
     }
   }
 
-  for (const version of basecallVersionsIn(file)) {
+  for (const version of getBasecallVersions(file)) {
     entries.push(...cropBasecallVersion(file, version, start, end));
   }
 
@@ -127,15 +134,6 @@ function cropDataEntry(e: AbifEntry, start: number, end: number): AbifEntry {
     payload,
     dataHandle: e.dataHandle,
   };
-}
-
-/** Every PBAS tag number present, ascending (1 = edited, 2 = called, other = vendor). */
-function basecallVersionsIn(file: AbifFile): number[] {
-  const versions = new Set<number>();
-  for (const e of file.entries) {
-    if (e.tagName === 'PBAS') versions.add(e.tagNumber);
-  }
-  return Array.from(versions).sort((a, b) => a - b);
 }
 
 /** Crop one basecall version's PBAS/PCON/PLOC by its own PLOC, independent of any other version. */
@@ -197,13 +195,4 @@ function cropBasecallVersion(file: AbifFile, version: number, start: number, end
     });
   }
   return out;
-}
-
-function encodeUnsignedShorts(values: readonly number[]): Uint8Array {
-  const buf = new Uint8Array(values.length * 2);
-  const view = asDataView(buf);
-  for (let i = 0; i < values.length; i++) {
-    view.setUint16(i * 2, Math.max(0, Math.min(0xffff, values[i])), false);
-  }
-  return buf;
 }
