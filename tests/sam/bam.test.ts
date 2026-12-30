@@ -1,4 +1,7 @@
-import { parseBam } from '../../src/sam';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { gunzip } from '../../src/gzip';
+import { parseBam, parseBamAlignments } from '../../src/sam';
 
 // Minimal BAM encoder (little-endian) — just enough to exercise parseBam without a fixture file.
 const NT16 = '=ACMGRSVTWYHKDBN';
@@ -86,9 +89,21 @@ describe('parseBam', () => {
     );
     expect(parseBam(bam)).toEqual([
       { id: 'r1', description: 'chr1:100 (+)', sequence: 'ACGT' },
-      { id: 'r2', description: 'chr1:200 (-)', sequence: 'TTTT' },
+      { id: 'r2', description: 'chr1:200 (-)', sequence: 'TTTT', reverseStrand: true },
       { id: 'r4', description: 'unmapped', sequence: 'AACC' },
     ]);
+  });
+
+  it('gives the reads, their strands and qualities the same as the alignments do', () => {
+    const bytes = gunzip(new Uint8Array(readFileSync(join(__dirname, '../fixtures/sam', 'two-references.bam'))));
+    const kept = parseBamAlignments(bytes).records.filter(r => r.sequence && !(r.flag & 0x900));
+    const reads = parseBam(bytes);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(reads.map(r => ({ sequence: r.sequence, scores: r.qualities && Array.from(r.qualities) }))).toEqual(
+      kept.map(r => ({ sequence: r.sequence, scores: r.qualities })),
+    );
+    expect(reads.map(r => r.reverseStrand === true)).toEqual(kept.map(r => (r.flag & 0x10) !== 0));
+    expect(reads.some(r => r.qualities)).toBe(true);
   });
 
   it('adds /1 and /2 suffixes for paired mates', () => {

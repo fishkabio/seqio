@@ -1,7 +1,7 @@
 import { parseScf } from '../../src/scf';
 
 /** Build a minimal but spec-valid SCF file carrying `seq` as its called bases. */
-function buildScf(seq: string, version: '2.00' | '3.00', name?: string): Uint8Array {
+function buildScf(seq: string, version: '2.00' | '3.00', name?: string, scores: number[] = []): Uint8Array {
   const n = seq.length;
   const commentText = name === undefined ? '' : `NAME=${name}\n`;
   const comment = new TextEncoder().encode(commentText);
@@ -28,6 +28,10 @@ function buildScf(seq: string, version: '2.00' | '3.00', name?: string): Uint8Ar
   } else {
     for (let i = 0; i < n; i++) buf[basesOffset + i * 12 + 8] = seq.charCodeAt(i);
   }
+  scores.forEach((score, i) => {
+    const base = Math.max(0, 'ACGT'.indexOf(seq[i]));
+    buf[basesOffset + (version === '3.00' ? n * (4 + base) + i : i * 12 + 4 + base)] = score;
+  });
   buf.set(comment, commentsOffset);
   return buf;
 }
@@ -55,5 +59,15 @@ describe('parseScf — called bases from an SCF trace', () => {
     const charStart = 128 + seq.length * 8;
     const truncated = buildScf(seq, '3.00').subarray(0, charStart + 6); // only 6 of 8 chars survive
     expect(parseScf(truncated)).toEqual([{ id: 'scf', sequence: 'ACGTAC' }]);
+  });
+
+  it.each(['2.00', '3.00'] as const)('reads the probability of the called base as its quality (v%s)', version => {
+    const [record] = parseScf(buildScf('ACGTN', version, undefined, [10, 20, 30, 40, 5]));
+    expect(Array.from(record.qualities ?? [])).toEqual([10, 20, 30, 40, 5]);
+  });
+
+  it('gives no quality for a scale that is not Phred', () => {
+    expect(parseScf(buildScf('ACGT', '3.00', undefined, [200, 90, 255, 90]))[0].qualities).toBeUndefined();
+    expect(parseScf(buildScf('ACGT', '3.00', undefined, [0, 0, 0, 0]))[0].qualities).toBeUndefined();
   });
 });

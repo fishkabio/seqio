@@ -27,6 +27,16 @@ export interface SeqRecord {
    * that is none of these.
    */
   molecule?: Molecule;
+  /**
+   * Phred scores, one per letter of `sequence`; absent when the format has none or the file did not keep them.
+   * Not always an array: the readers of large files give a `Uint8Array`, a byte per score.
+   */
+  qualities?: ArrayLike<number>;
+  /**
+   * Set for a read that SAM and BAM store turned to face the reference (FLAG 0x10): what was sequenced is the
+   * reverse complement of `sequence`, with `qualities` backwards.
+   */
+  reverseStrand?: true;
 }
 
 /** Build a {@link SeqRecord}, dropping an empty description and an unknown molecule so records compare cleanly. */

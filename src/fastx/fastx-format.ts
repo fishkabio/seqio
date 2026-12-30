@@ -12,7 +12,7 @@
  */
 
 import { isBlank, stripWhitespace, toLines } from '../text';
-import { FastaRecord, FastqRecord, QualRecord, WrapOptions } from './types';
+import { FastaRecord, FastqRecord, FastqSource, QualRecord, WrapOptions } from './types';
 
 /** Largest Phred score representable as Phred+33 ('~' = ASCII 126 = 93 + 33). */
 export const MAX_PHRED = 93;
@@ -142,7 +142,7 @@ export function formatFasta(records: FastaRecord | readonly FastaRecord[], optio
 }
 
 /** Serialize one or more records to FASTQ text, Phred+33 (trailing newline included). */
-export function formatFastq(records: FastqRecord | readonly FastqRecord[]): string {
+export function formatFastq(records: FastqSource | readonly FastqSource[]): string {
   return toArray(records).map(formatFastqRecord).join('');
 }
 
@@ -216,12 +216,12 @@ function startsRecord(lines: string[], i: number): boolean {
 // ---------------------------------------------------------------------------
 
 /** Build one FASTQ record; the '+' separator is left bare (no id repeat). */
-function formatFastqRecord(record: FastqRecord): string {
+function formatFastqRecord(record: FastqSource): string {
   const { id, description, sequence, qualities } = record;
   if (qualities.length !== sequence.length) {
     throw new Error(`FASTQ ${id}: ${qualities.length} quality scores for ${sequence.length} bases`);
   }
-  const quality = qualities.map(phredToChar).join('');
+  const quality = Array.from(qualities, phredToChar).join('');
   return `${headerLine('@', id, description)}\n${sequence}\n+\n${quality}\n`;
 }
 

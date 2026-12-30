@@ -24,6 +24,11 @@ export interface FastqRecord extends FastaRecord {
   qualities: readonly number[];
 }
 
+/** What the FASTQ writer takes: the scores may be any list of numbers, a `Uint8Array` as well. */
+export interface FastqSource extends FastaRecord {
+  qualities: ArrayLike<number>;
+}
+
 /** A .qual record: identifier, optional description, and per-base Phred scores. */
 export interface QualRecord {
   id: string;
