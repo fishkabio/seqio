@@ -8,6 +8,7 @@
  * file still resolves.
  */
 
+import { isSrd } from './srd/srd-format';
 import { decodeText } from './text';
 import { looksLikeNewick } from './tree/newick-scan';
 
@@ -15,6 +16,7 @@ import { looksLikeNewick } from './tree/newick-scan';
 export type SeqFileFormat =
   | 'abif'
   | 'scf'
+  | 'srd'
   | 'fasta'
   | 'fastq'
   | 'genbank'
@@ -56,6 +58,7 @@ export function detectFormat(bytes: Uint8Array): SeqFileFormat {
   // BAM's magic is "BAM\1". On disk a BAM is BGZF-compressed (starts with the gzip magic 1f 8b), so
   // this matches only once that wrapper has been inflated — the caller peels gzip (`gunzip`) before detecting.
   if (hasAscii(bytes, 0, 'BAM\x01')) return 'bam';
+  if (isSrd(bytes)) return 'srd';
   const line = firstNonBlankLine(bytes);
   if (line === undefined) return 'unknown';
   const detected = detectFromLine(line);

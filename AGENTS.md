@@ -11,6 +11,7 @@ CJS builds with type declarations.
 
 ```
 ├── src/abif/           ABIF reader/writer + typed view + high-level parser
+├── src/srd/            Nanofor-05 .srd raw data: reader, dye separation, conversion to ABIF
 ├── src/fastx/          FASTA / FASTQ / .qual reader + text writers (Phred+33)
 ├── src/tree/           Phylogenetic trees: Newick reader/writer, NEXUS TREES reader
 ├── src/gzip/           Gzip/BGZF unpacking: all members, checksums verified, no dependency
@@ -60,6 +61,10 @@ parentheses, a file ending inside a tree, a broken `TRANSLATE` table) throws a `
 carrying the trees read before it. A recovered sequence is still the user's sequence; a guessed
 topology or a leaf attached to the wrong taxon is a wrong result with nothing to show for it.
 `newick-scan.ts` is the one scanner behind `parseNewick`, `parseNexusTrees` and Newick detection.
+
+SRD (`src/srd/`) is another place where leniency stops: the file is XML written by one program in one shape, so whatever
+deviates from it is damage, and numbers read around damage would be a wrong signal with nothing to show for it. Times: the
+run is in UTC, the data collection in local time; both go into ABIF by the local clock.
 
 Alignment readers (`src/msa/`) return rows that mean what they say on their own. What a symbol
 stands for is declared in the file (`FORMAT` in NEXUS, `!Format` in MEGA), and the reader is the only
