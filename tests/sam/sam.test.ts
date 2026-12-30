@@ -14,14 +14,17 @@ const SAM = [
   'secondary\t256\tchr1\t5000\t0\t8M\t*\t0\t0\t*\t*',
 ].join('\n');
 
+/** 'IIII' as it is read. */
+const q40 = (length: number): Uint8Array => new Uint8Array(length).fill(40);
+
 describe('parseSam', () => {
   it('extracts each stored read sequence, skipping headers and SEQ=* records', () => {
     expect(parseSam(SAM)).toEqual([
-      { id: 'read1', description: 'chr1:1000 (+)', sequence: 'ACGTACGT' },
-      { id: 'read2', description: 'chr1:2000 (-)', sequence: 'TTTTGGGG' },
-      { id: 'read3', description: 'unmapped', sequence: 'AACCGGTT' },
-      { id: 'read4/1', description: 'chr1:3000 (-)', sequence: 'AACC' },
-      { id: 'read4/2', description: 'chr1:3100 (+)', sequence: 'GGTT' },
+      { id: 'read1', description: 'chr1:1000 (+)', sequence: 'ACGTACGT', qualities: q40(8) },
+      { id: 'read2', description: 'chr1:2000 (-)', sequence: 'TTTTGGGG', qualities: q40(8), reverseStrand: true },
+      { id: 'read3', description: 'unmapped', sequence: 'AACCGGTT', qualities: q40(8) },
+      { id: 'read4/1', description: 'chr1:3000 (-)', sequence: 'AACC', qualities: q40(4), reverseStrand: true },
+      { id: 'read4/2', description: 'chr1:3100 (+)', sequence: 'GGTT', qualities: q40(4) },
     ]);
   });
 
@@ -36,7 +39,14 @@ describe('parseSam', () => {
       'r\t256\tchr2\t200\t0\t4M\t*\t0\t0\tACGT\tIIII', // secondary — same read, dropped
       'r\t2048\tchr3\t300\t60\t2H2M\t*\t0\t0\tGT\tII', // supplementary split — dropped
     ].join('\n');
-    expect(parseSam(sam)).toEqual([{ id: 'r', description: 'chr1:100 (+)', sequence: 'ACGT' }]);
+    expect(parseSam(sam)).toEqual([{ id: 'r', description: 'chr1:100 (+)', sequence: 'ACGT', qualities: q40(4) }]);
+  });
+
+  it('has no qualities where the file kept none', () => {
+    const line = (qual: string): string => `r\t0\tchr1\t1\t60\t4M\t*\t0\t0\tACGT\t${qual}`;
+    expect(parseSam(line('*'))[0].qualities).toBeUndefined();
+    expect(parseSam(line('II'))[0].qualities).toBeUndefined(); // not as many as the bases
+    expect(Array.from(parseSam(line('!+5I'))[0].qualities ?? [])).toEqual([0, 10, 20, 40]);
   });
 
   it('is lenient: ignores short/garbled lines and returns [] for none', () => {

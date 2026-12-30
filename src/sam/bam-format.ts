@@ -12,9 +12,9 @@
  * and returns what it parsed cleanly, never throwing.
  */
 
-import { makeSeqRecord, SeqRecord } from '../seq-record';
+import { SeqRecord } from '../seq-record';
 import { SamAlignment, SamAlignments, SamReference } from './alignments';
-import { isSecondaryOrSupplementary, locusHint, mateId } from './common';
+import { isSecondaryOrSupplementary, mateId, readRecord } from './common';
 
 /** 4-bit encoded base → IUPAC letter (BAM spec `seq_nt16_str`), indexed by nibble 0–15. */
 const SEQ_NT16 = '=ACMGRSVTWYHKDBN';
@@ -28,7 +28,16 @@ export function parseBam(bytes: Uint8Array): SeqRecord[] {
     if (raw.sequenceLength === 0 || isSecondaryOrSupplementary(raw.flag)) return;
     const { name, flag } = raw;
     records.push(
-      makeSeqRecord(mateId(name, flag), locusHint(references[raw.refId]?.name, raw.pos + 1, flag), raw.sequence()),
+      readRecord(
+        {
+          name,
+          flag,
+          referenceName: references[raw.refId]?.name,
+          position: raw.pos + 1,
+          sequence: raw.sequence(),
+        },
+        raw.qualities(),
+      ),
     );
   });
   return records;
@@ -50,7 +59,7 @@ export function parseBamAlignments(bytes: Uint8Array): SamAlignments {
       sequence: raw.sequence(),
     };
     const qualities = raw.qualities();
-    records.push(qualities ? { ...record, qualities } : record);
+    records.push(qualities ? { ...record, qualities: Array.from(qualities) } : record);
   });
   return { references, records };
 }
@@ -64,7 +73,7 @@ interface RawBamRecord {
   readonly sequenceLength: number;
   readonly cigar: () => string;
   readonly sequence: () => string;
-  readonly qualities: () => number[] | undefined;
+  readonly qualities: () => Uint8Array | undefined;
 }
 
 /** Goes over the records in file order and returns the reference table. Stops at the first broken one. */
@@ -124,8 +133,7 @@ function walkBam(
           cigar: () => decodeCigar(dv, cigarAt, nCigar),
           sequence: () => decodeSeq(bytes, seqAt, lSeq),
           // 0xFF in the first score stands for "not stored".
-          qualities: () =>
-            lSeq === 0 || bytes[qualAt] === 0xff ? undefined : Array.from(bytes.subarray(qualAt, qualAt + lSeq)),
+          qualities: () => (lSeq === 0 || bytes[qualAt] === 0xff ? undefined : bytes.slice(qualAt, qualAt + lSeq)),
         },
         references,
       );

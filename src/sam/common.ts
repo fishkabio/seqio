@@ -3,6 +3,8 @@
  * record semantics, so the FLAG bits and the id/description conventions live here once.
  */
 
+import { makeSeqRecord, SeqRecord } from '../seq-record';
+
 export const FLAG_PAIRED = 0x1;
 export const FLAG_UNMAPPED = 0x4;
 export const FLAG_REVERSE = 0x10;
@@ -29,6 +31,19 @@ export function mateId(qname: string, flag: number): string {
 export function locusHint(rname: string | undefined, pos: number, flag: number): string {
   if (flag & FLAG_UNMAPPED || !rname || rname === '*') return 'unmapped';
   return `${rname}:${pos} (${flag & FLAG_REVERSE ? '-' : '+'})`;
+}
+
+/** The record of a read for a list of sequences, made alike from SAM and BAM. */
+export function readRecord(
+  read: { name: string; flag: number; referenceName: string | undefined; position: number; sequence: string },
+  qualities: ArrayLike<number> | undefined,
+): SeqRecord {
+  const { name, flag, referenceName, position, sequence } = read;
+  return {
+    ...makeSeqRecord(mateId(name, flag), locusHint(referenceName, position, flag), sequence),
+    ...(qualities ? { qualities } : {}),
+    ...(flag & FLAG_REVERSE ? { reverseStrand: true as const } : {}),
+  };
 }
 
 /** The bits of FLAG that say what a record is. */

@@ -8,7 +8,7 @@
  *
  * The sequence is returned VERBATIM as written. For a reverse-strand alignment (FLAG bit 0x10) SAM
  * already stores the reverse complement (reference-forward orientation), so that reference-oriented
- * sequence is what you get — it is deliberately not un-flipped to the original read orientation.
+ * sequence is what you get — it is deliberately not un-flipped to the original read orientation; `reverseStrand` marks it.
  *
  * One sequence per read: secondary (FLAG 0x100) and supplementary (0x800) alignments are skipped —
  * they re-map the same read (a duplicate, or a hard-clipped split fragment), which would pollute a
@@ -21,10 +21,10 @@
  * with fewer than 11 fields are ignored rather than rejected.
  */
 
-import { makeSeqRecord, SeqRecord } from '../seq-record';
+import { SeqRecord } from '../seq-record';
 import { toLines } from '../text';
 import { SamAlignment, SamAlignments, SamReference } from './alignments';
-import { isSecondaryOrSupplementary, locusHint, mateId } from './common';
+import { isSecondaryOrSupplementary, mateId, readRecord } from './common';
 
 export function parseSam(input: string | Uint8Array): SeqRecord[] {
   const records: SeqRecord[] = [];
@@ -36,7 +36,13 @@ export function parseSam(input: string | Uint8Array): SeqRecord[] {
     if (!seq || seq === '*') continue;
     const flag = int(f[1]);
     if (isSecondaryOrSupplementary(flag)) continue; // one sequence per read
-    records.push(makeSeqRecord(mateId(f[0], flag), locusHint(f[2], int(f[3]), flag), seq));
+    const scores = phred33(f[10], seq.length);
+    records.push(
+      readRecord(
+        { name: f[0], flag, referenceName: f[2], position: int(f[3]), sequence: seq },
+        scores && Uint8Array.from(scores, score => Math.max(0, score)),
+      ),
+    );
   }
   return records;
 }

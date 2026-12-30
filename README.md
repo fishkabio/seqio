@@ -90,6 +90,10 @@ if (hasUsableQuality(qualities)) {
 }
 ```
 
+`parseFastq()`, `parseSam()`, `parseBam()` and `parseScf()` give `qualities` with every read that has them. A read
+that SAM or BAM stores turned to face the reference is marked `reverseStrand: true`: to write what was sequenced,
+take the reverse complement of `sequence` and the `qualities` backwards.
+
 ## GenBank
 
 Use `parseGenbank()` when all you want is the sequences, and `parseGenbankDocument()` for the

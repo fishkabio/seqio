@@ -1,8 +1,8 @@
 /**
  * SCF (`.scf`) reader — the called base sequence from a Staden chromatogram trace.
  *
- * SCF (Standard Chromatogram Format) is a binary trace file. Only the **called bases** are
- * extracted here (the trace samples/qualities are ignored — this library reads sequences):
+ * SCF (Standard Chromatogram Format) is a binary trace file. The **called bases** and
+ * their quality are extracted here (the trace samples are ignored — this library reads sequences):
  *
  *   Header (128 bytes, big-endian). The fields this reader uses:
  *     off  field
@@ -26,9 +26,20 @@
  * file, and best-effort (whatever bases fit) for one truncated mid-section.
  */
 
+import { MAX_PHRED } from '../fastx/fastx-format';
 import { makeSeqRecord, SeqRecord } from '../seq-record';
 
 const HEADER_SIZE = 128;
+/** The bases in the order their probabilities are stored. */
+const PROBABILITY_ORDER = 'ACGT';
+
+/**
+ * Tells whether the probabilities of the called bases are Phred scores. The format does not say what they are:
+ * today they are, but a base caller may have left them zero or put a scale of its own, up to 255.
+ */
+function isPhred(scores: readonly number[]): boolean {
+  return scores.some(score => score > 0) && scores.every(score => score <= MAX_PHRED);
+}
 
 export function parseScf(input: string | Uint8Array): SeqRecord[] {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -42,27 +53,30 @@ export function parseScf(input: string | Uint8Array): SeqRecord[] {
   const version = String.fromCharCode(bytes[36], bytes[37], bytes[38], bytes[39]);
   if (bases === 0 || basesOffset === 0) return [];
 
-  const chars: number[] = [];
-  if (Number.parseFloat(version) >= 3) {
-    // v3.x SoA: base characters follow the peak-index and four probability arrays.
-    const start = basesOffset + bases * 8;
-    for (let i = 0; i < bases && start + i < bytes.length; i++) chars.push(bytes[start + i]);
-  } else {
-    // v2.x AoS: the base char is byte 8 of each 12-byte record.
-    for (let i = 0; i < bases; i++) {
-      const at = basesOffset + i * 12 + 8;
-      if (at >= bytes.length) break;
-      chars.push(bytes[at]);
-    }
+  // Where the letter of base `i` lies, and the probability of the base number `k` of `PROBABILITY_ORDER` there.
+  const columns = Number.parseFloat(version) >= 3;
+  const letterAt = (i: number): number => basesOffset + (columns ? bases * 8 + i : i * 12 + 8);
+  const probabilityAt = (i: number, k: number): number =>
+    basesOffset + (columns ? bases * (4 + k) + i : i * 12 + 4 + k);
+
+  let sequence = '';
+  const scores: number[] = [];
+  for (let i = 0; i < bases && letterAt(i) < bytes.length; i++) {
+    const code = bytes[letterAt(i)];
+    // Keep printable base symbols only; a padding NUL or stray control byte isn't a residue.
+    if (code <= 0x20 || code >= 0x7f) continue;
+    const letter = String.fromCharCode(code);
+    sequence += letter;
+    const called = PROBABILITY_ORDER.indexOf(letter.toUpperCase());
+    // A base that is none of the four has the best of their scores.
+    scores.push(
+      called >= 0 ? bytes[probabilityAt(i, called)] : Math.max(...[0, 1, 2, 3].map(k => bytes[probabilityAt(i, k)])),
+    );
   }
-  // Keep printable base symbols only; a padding NUL or stray control byte isn't a residue.
-  const sequence = chars
-    .filter(c => c > 0x20 && c < 0x7f)
-    .map(c => String.fromCharCode(c))
-    .join('');
   if (sequence.length === 0) return [];
 
-  return [makeSeqRecord(readName(bytes, dv), '', sequence)];
+  const record = makeSeqRecord(readName(bytes, dv), '', sequence);
+  return [isPhred(scores) ? { ...record, qualities: Uint8Array.from(scores) } : record];
 }
 
 /** The `NAME=` value from the SCF comments section, or `"scf"` when absent/unreadable. */
