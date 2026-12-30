@@ -21,6 +21,11 @@ describe('detectFormat', () => {
     expect(detectFormat(ascii('.scf'))).toBe('scf');
   });
 
+  it('detects a Nanofor .srd by its root element, past the XML declaration', () => {
+    expect(detectFormat(ascii('<?xml version="1.0" encoding="utf-8"?>\r\n<RawDocument xmlns:xsi="x">'))).toBe('srd');
+    expect(detectFormat(ascii('<?xml version="1.0"?>\n<Other/>'))).toBe('unknown');
+  });
+
   it('detects FASTA from the fixture', () => {
     expect(detectFormat(fixtureBytes('reads.fasta'))).toBe('fasta');
   });

@@ -8,6 +8,8 @@ Current API:
 
 - **ABIF** (`.ab1` / `.abi`) parser, typed chromatogram view, raw reader/writer,
   and mutation helpers. **SCF** traces are read for their called sequence.
+- **SRD**, the raw data of the Nanofor-05 sequencer: read as recorded or with the dyes
+  separated by the matrix of the file, and converted to ABIF.
 - **FASTA / FASTQ / .qual**: readers, and text writers with Phred+33 quality encoding.
 - **GenBank / GenPept**: the whole record as data — `LOCUS`, metadata, references and the
   feature table with every location parsed and resolved to coordinates — or just the sequences.
@@ -73,6 +75,29 @@ setAveragePeakSpacing(file, 12.5, 'my-basecaller');
 
 const out = writeAbif(file);
 ```
+
+## SRD
+
+The raw file of a Nanofor-05 capillary sequencer: four channels as the detector saw them, in
+which the dyes are still mixed, with the matrix that separates them and the readings of the run.
+
+```ts
+import { convertSrdToAbif, isSrd } from '@fishka/seqio';
+
+if (isSrd(bytes)) {
+  // As recorded: the exact channels, the header and the telemetry go along in tags of their own.
+  const recorded = convertSrdToAbif(bytes);
+  // Dyes separated by the matrix of the file, background taken off: what a basecaller needs.
+  const ready = convertSrdToAbif(bytes, { reconstruct: true });
+}
+```
+
+The result is an ordinary ABIF file without letters. `SrdP1` in it says what was done: with no
+usable matrix the dyes stay mixed, and the label says so. `separateDyes(file)` does later what was
+not asked for at once.
+
+Damaged XML or damaged scans throw: numbers read around damage would be a wrong signal with
+nothing to show for it. A date that does not exist or an empty setting is left out.
 
 ## FASTA / FASTQ / .qual
 
@@ -184,6 +209,7 @@ with the line and column, carrying the trees read before the damage in
   was recorded
 - `setSequence()`, `setConfidences()`, `setPositions()`,
   `setAveragePeakSpacing()`, `ensureRawDataChannels()`
+- `isSrd()`, `parseSrd()`, `convertSrdToAbif()`; `canSeparateDyes()`, `separateDyes()` for a file converted as recorded
 - `parseScf()`
 - `parseFasta()`, `parseFastq()`, `formatFasta()`, `formatFastq()`, `formatQual()`,
   `hasUsableQuality()`
