@@ -3,7 +3,7 @@
 `@fishka/seqio` is a TypeScript library that parses and writes bioinformatics
 sequencing file formats. ABIF (`.ab1` / `.abi`) reading/writing and FASTA/FASTQ/.qual
 reading and text writers are implemented today, plus content-based format detection
-(`detectFormat`); SCF is planned. The library is browser- and Node-compatible (uses
+(`detectFormat`), and SCF traces are read and converted to ABIF. The library is browser- and Node-compatible (uses
 `Uint8Array` + `DataView`, no Node `Buffer` dependency) and ships dual ESM +
 CJS builds with type declarations.
 
@@ -12,6 +12,7 @@ CJS builds with type declarations.
 ```
 ├── src/abif/           ABIF reader/writer + typed view + high-level parser
 ├── src/srd/            Nanofor-05 .srd raw data: reader, dye separation, conversion to ABIF
+├── src/scf/            Staden .scf traces: letters, signal, conversion to ABIF
 ├── src/fastx/          FASTA / FASTQ / .qual reader + text writers (Phred+33)
 ├── src/tree/           Phylogenetic trees: Newick reader/writer, NEXUS TREES reader
 ├── src/gzip/           Gzip/BGZF unpacking: all members, checksums verified, no dependency

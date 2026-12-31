@@ -37,6 +37,10 @@ function buildScf(seq: string, version: '2.00' | '3.00', name?: string, scores: 
 }
 
 describe('parseScf — called bases from an SCF trace', () => {
+  it('reads a base the caller could not tell, a dash in SCF, as N', () => {
+    expect(parseScf(buildScf('AC-T', '3.00'))[0].sequence).toBe('ACNT');
+  });
+
   it('reads the base sequence from a v3.00 (column-layout) file', () => {
     expect(parseScf(buildScf('ACGTACGTN', '3.00'))).toEqual([{ id: 'scf', sequence: 'ACGTACGTN' }]);
   });

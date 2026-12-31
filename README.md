@@ -7,7 +7,8 @@ Browser- and Node-compatible sequencing file I/O.
 Current API:
 
 - **ABIF** (`.ab1` / `.abi`) parser, typed chromatogram view, raw reader/writer,
-  and mutation helpers. **SCF** traces are read for their called sequence.
+  and mutation helpers. **SCF** traces are read for their called sequence, or converted
+  to ABIF with their signal.
 - **SRD**, the raw data of the Nanofor-05 sequencer: read as recorded or with the dyes
   separated by the matrix of the file, and converted to ABIF.
 - **FASTA / FASTQ / .qual**: readers, and text writers with Phred+33 quality encoding.
@@ -210,7 +211,7 @@ with the line and column, carrying the trees read before the damage in
 - `setSequence()`, `setConfidences()`, `setPositions()`,
   `setAveragePeakSpacing()`, `ensureRawDataChannels()`
 - `isSrd()`, `parseSrd()`, `convertSrdToAbif()`; `canSeparateDyes()`, `separateDyes()` for a file converted as recorded
-- `parseScf()`
+- `isScf()`, `parseScf()`, `convertScfToAbif()`
 - `parseFasta()`, `parseFastq()`, `formatFasta()`, `formatFastq()`, `formatQual()`,
   `hasUsableQuality()`
 - `parseGenbank()`, `parseGenbankDocument()`, `parseGenbankLocation()`, `resolveGenbankLocation()`
